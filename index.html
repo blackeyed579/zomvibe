@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZOMVIBE.COM — AI Turret, Solar & Bitcoin Survival Defense</title>
+    <meta
+      name="description"
+      content="Defend your off-grid bunker in 3D against zombie hordes using AI rifle towers, solar arrays, battery banks, Bitcoin ASIC miners, and drone dropships."
+    />
+    <meta property="og:title" content="ZOMVIBE.COM — 3D AI Turret & Bitcoin Survival Defense" />
+    <meta
+      property="og:description"
+      content="Manage solar kW, battery kWh, Bitcoin hashrate, and ammo while defending against escalating zombie waves."
+    />
+    <meta property="og:url" content="https://zomvibe.com" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23091322'/%3E%3Cpath d='M36 8L14 36h16l-4 20 24-28H34l2-20z' fill='%23f59e0b'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- SUBTLE VIGNETTE & SCANLINE FRAME -->
+    <div class="hud-vignette" aria-hidden="true"></div>
+
+    <!-- TOP TELEMETRY BAR: COMPACT TACTICAL COMMAND MODULES -->
+    <header id="top-hud">
+      <!-- BRAND / CAMPAIGN / SCORE MODULE -->
+      <div class="hud-panel brand-block">
+        <div class="brand-top-row">
+          <div class="brand-logo">
+            <span class="logo-mark"></span>
+            ZOMVIBE<span class="domain">.COM</span>
+          </div>
+          <button class="menu-trigger-btn" id="btn-open-menu" title="Pause, Restart & High Scores (Esc)">
+            MENU
+          </button>
+        </div>
+
+        <div class="level-progress-box">
+          <div class="wave-badge" id="hud-wave-badge">LV.1 • R1/3 • PREP</div>
+          <div class="round-pips" id="hud-round-pips" title="3 Rounds per Campaign Level">
+            <span class="pip active">R1</span>
+            <span class="pip">R2</span>
+            <span class="pip">R3</span>
+          </div>
+        </div>
+
+        <div class="score-strip">
+          <span>SCORE <strong id="hud-score">0</strong></span>
+          <span class="divider">|</span>
+          <span>BEST <strong id="hud-best-score">0</strong></span>
+          <span class="divider">|</span>
+          <span id="hud-username" class="hud-user-tag" title="Logged-in Commander">Guest</span>
+        </div>
+
+        <div class="difficulty-row" title="Select Zombie Swarm Difficulty">
+          <button class="diff-btn active" data-diff="normal">NORMAL</button>
+          <button class="diff-btn" data-diff="hard">HARD</button>
+          <button class="diff-btn ultra" data-diff="ultrahard">ULTRA</button>
+        </div>
+
+        <div class="clock-bar">
+          <span id="hud-time-icon" class="time-dot"></span>
+          <span id="hud-time-label">Solar 100% • Global R1</span>
+        </div>
+      </div>
+
+      <!-- 1. ENERGY PILLAR (Solar kW + Battery kWh) -->
+      <div class="hud-panel resource-card energy-card" id="card-energy">
+        <div class="card-header">
+          <span class="card-title">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+            </svg>
+            ENERGY GRID
+          </span>
+          <span class="card-badge" id="hud-net-kw">+7.8 kW NET</span>
+        </div>
+        <div class="card-main-value">
+          <span id="hud-battery-kwh">45.0</span>
+          <small>/ <span id="hud-battery-max">50</span> kWh</small>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill energy-fill" id="hud-battery-bar" style="width: 90%"></div>
+        </div>
+        <div class="card-sub-row">
+          <span>SOLAR <strong id="hud-solar-kw">14.0 kW</strong> <small>L<span id="hud-solar-lvl">1</span></small></span>
+          <span>LOAD <strong id="hud-load-kw">6.2 kW</strong></span>
+        </div>
+      </div>
+
+      <!-- 2. BITCOIN PILLAR (Hashrate TH/s + BTC Balance) -->
+      <div class="hud-panel resource-card btc-card" id="card-btc">
+        <div class="card-header">
+          <span class="card-title">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M9.5 8h4a2 2 0 0 1 0 4h-4m0 0h4.5a2 2 0 0 1 0 4h-4.5m2-10v12" />
+            </svg>
+            BTC MINING
+          </span>
+          <span class="card-badge btc-badge" id="hud-hashrate">140 TH/s</span>
+        </div>
+        <div class="card-main-value btc-value">
+          <span class="btc-sym">₿</span><span id="hud-btc-balance">0.0550</span>
+        </div>
+        <div class="throttle-row">
+          <label for="miner-throttle">ASIC</label>
+          <input type="range" id="miner-throttle" min="0" max="100" step="5" value="100" />
+          <span id="miner-throttle-val">100%</span>
+        </div>
+        <div class="card-sub-row">
+          <span>RIGS <strong>L<span id="hud-miner-lvl">1</span></strong></span>
+          <span>DRAW <strong id="hud-miner-kw">6.0 kW</strong></span>
+          <span><strong id="hud-btc-rate">+0.0029 ₿/s</strong></span>
+        </div>
+      </div>
+
+      <!-- 3. AMMO & AI TURRET PILLAR -->
+      <div class="hud-panel resource-card ammo-card" id="card-ammo">
+        <div class="card-header">
+          <span class="card-title">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="8" />
+              <path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
+            </svg>
+            AI FIREPOWER
+          </span>
+          <span class="card-badge ammo-badge" id="hud-turret-count">2 / 8 Towers</span>
+        </div>
+        <div class="card-main-value ammo-value">
+          <span id="hud-ammo-count">650</span>
+          <small>ROUNDS</small>
+        </div>
+        <div class="doctrine-row">
+          <button class="doc-btn" data-doctrine="conserve" title="High AI compute, slow fire, +45% damage/ammo">ECO-AIM</button>
+          <button class="doc-btn active" data-doctrine="balanced" title="Standard AI targeting & fire rate">BALANCED</button>
+          <button class="doc-btn" data-doctrine="overdrive" title="Rapid fire +40% ROF, higher ammo & power burn">OVERDRIVE</button>
+        </div>
+        <div class="card-sub-row">
+          <span>TIER <strong id="hud-turret-lvl">Mk 1</strong></span>
+          <span>WALL HP <strong id="hud-bunker-hp">1000 / 1000</strong></span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ALERT / STATUS BANNER -->
+    <div id="alert-banner" class="hidden">LOW BATTERY kWh — THROTTLE BITCOIN MINERS OR UPGRADE SOLAR</div>
+
+    <!-- RIGHT SIDEBAR: SLEEK DRONE DROPSHIP TERMINAL -->
+    <aside id="drone-shop" class="hud-panel">
+      <div class="shop-header">
+        <div>
+          <h2>DROPSHIP TERMINAL</h2>
+          <p>Orbital quadcopter logistics • ₿ BTC</p>
+        </div>
+        <div class="drone-status-pill" id="hud-drone-status">PAD READY</div>
+      </div>
+
+      <div class="shop-items">
+        <button class="shop-btn cat-ammo" id="buy-ammo">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name">Ammo Crate (+450 Rds)</div>
+            <div class="shop-desc">7.62mm smart-linked turret belts</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-ammo">0.0150</span></div>
+        </button>
+
+        <button class="shop-btn cat-weapon" id="buy-turret">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4" />
+              <circle cx="12" cy="12" r="4" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name" id="title-turret">Deploy AI Rifle Tower</div>
+            <div class="shop-desc" id="desc-turret">Mounts gun on perimeter bastion</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-turret">0.0280</span></div>
+        </button>
+
+        <button class="shop-btn cat-weapon" id="buy-rifle-upgrade">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 19V5m0 0l-6 6m6-6l6 6" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name" id="title-rifle-up">Upgrade AI Rifles (Mk 2)</div>
+            <div class="shop-desc" id="desc-rifle-up">+35% DMG, twin &amp; rotary barrels</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-rifle-up">0.0420</span></div>
+        </button>
+
+        <button class="shop-btn cat-solar" id="buy-solar">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name" id="title-solar">Solar Array Expansion</div>
+            <div class="shop-desc" id="desc-solar">+9.0 kW peak daylight generation</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-solar">0.0240</span></div>
+        </button>
+
+        <button class="shop-btn cat-battery" id="buy-battery">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="7" width="18" height="10" rx="2" />
+              <path d="M22 11v2M6 11v2m4-2v2" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name" id="title-battery">Megapack Battery Rack</div>
+            <div class="shop-desc" id="desc-battery">+40 kWh max (+18 kWh pre-charge)</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-battery">0.0220</span></div>
+        </button>
+
+        <button class="shop-btn cat-btc" id="buy-miner">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="18" height="6" rx="1" />
+              <rect x="3" y="14" width="18" height="6" rx="1" />
+              <path d="M7 7h.01M7 17h.01" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name" id="title-miner">ASIC Miner Container</div>
+            <div class="shop-desc" id="desc-miner">+105 TH/s (+3.2 kW power draw)</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-miner">0.0340</span></div>
+        </button>
+
+        <button class="shop-btn cat-repair" id="buy-repair">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name">Nano-Weld Wall Repair</div>
+            <div class="shop-desc">Restores +300 Perimeter Integrity</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-repair">0.0200</span></div>
+        </button>
+      </div>
+
+      <!-- WAVE CONTROL FOOTER -->
+      <div class="wave-controls">
+        <div class="wave-progress-info">
+          <span id="hud-zombies-remaining">Lv.1 R1/3: 16 Zombies</span>
+          <span id="hud-prep-timer">Night in 16s</span>
+        </div>
+        <button class="primary-action-btn" id="btn-next-wave">
+          LAUNCH 16-ZOMBIE WAVE (+₿0.0080)
+        </button>
+      </div>
+    </aside>
+
+    <!-- BOTTOM CENTER BUNKER PERIMETER INTEGRITY BAR -->
+    <div id="bottom-center-hp" class="hud-panel">
+      <div class="hp-bar-header">
+        <span>PERIMETER INTEGRITY</span>
+        <strong id="hud-bunker-hp-pct">100%</strong>
+      </div>
+      <div class="hp-bar-track">
+        <div class="hp-bar-fill" id="hud-bunker-bar" style="width: 100%"></div>
+      </div>
+    </div>
+
+    <!-- BOTTOM LEFT TELEMETRY LOG & UTILITY CONTROLS -->
+    <div id="bottom-left-hud">
+      <div class="cam-controls">
+        <button class="util-btn" id="btn-pause-quick" title="Pause / Resume Game (Esc)">PAUSE</button>
+        <button class="util-btn" id="btn-restart-quick" title="Instant Restart">RESTART</button>
+        <button class="util-btn" id="btn-cam-reset" title="Reset Camera Angle">RESET CAM</button>
+        <button class="util-btn" id="btn-audio-toggle" title="Toggle Synth SFX">SFX: ON</button>
+        <button class="util-btn" id="btn-toggle-shop" title="Collapse/Expand Dropship Terminal">HIDE SHOP</button>
+      </div>
+      <div id="event-log" class="hud-panel"></div>
+    </div>
+
+    <!-- PAUSE, HIGH SCORE & LEVEL PROGRESSION MENU MODAL -->
+    <div id="pause-menu-modal" class="modal-backdrop hidden">
+      <div class="menu-panel hud-panel">
+        <div class="menu-header">
+          <div>
+            <h2>ZOMVIBE COMMAND // HIGH SCORES</h2>
+            <p id="menu-sector-subtitle">Sector 01: Outpost Awakening • Level 1 (Round 1/3)</p>
+          </div>
+          <span class="pause-pill">PAUSED</span>
+        </div>
+
+        <div class="menu-current-grid">
+          <div class="stat-tile">
+            <span class="tile-label">CURRENT SCORE</span>
+            <strong class="tile-val gold" id="menu-curr-score">0</strong>
+          </div>
+          <div class="stat-tile">
+            <span class="tile-label">CURRENT LEVEL</span>
+            <strong class="tile-val cyan" id="menu-curr-level">LV. 1 (R1/3)</strong>
+          </div>
+          <div class="stat-tile">
+            <span class="tile-label">GLOBAL ROUND</span>
+            <strong class="tile-val" id="menu-curr-round">Round 1</strong>
+          </div>
+          <div class="stat-tile">
+            <span class="tile-label">HOSTILES KILLED</span>
+            <strong class="tile-val emerald" id="menu-curr-kills">0</strong>
+          </div>
+        </div>
+
+        <div class="menu-section">
+          <h3>ALL-TIME HIGH SCORES &amp; BEST LEVEL (LOCAL STORAGE)</h3>
+          <table class="highscore-table">
+            <thead>
+              <tr>
+                <th>Difficulty Mode</th>
+                <th>Highest Score</th>
+                <th>Best Level</th>
+                <th>Best Round</th>
+                <th>Max Kills</th>
+              </tr>
+            </thead>
+            <tbody id="menu-highscore-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="menu-section">
+          <h3>CAMPAIGN LEVELS &amp; ROUND BREAKDOWN (3 ROUNDS / LEVEL)</h3>
+          <div class="levels-breakdown-grid" id="menu-levels-grid"></div>
+        </div>
+
+        <div class="menu-section">
+          <div class="section-header-row">
+            <h3>TOP COMMANDERS LEADERBOARD (<span id="menu-lb-mode">NORMAL</span>)</h3>
+            <span class="account-pill" id="menu-account-badge">Signed in: Guest</span>
+          </div>
+          <table class="highscore-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Commander</th>
+                <th>Best Score</th>
+                <th>Best Level / Round</th>
+                <th>Kills</th>
+              </tr>
+            </thead>
+            <tbody id="menu-leaderboard-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="menu-actions menu-actions-3">
+          <button class="primary-action-btn resume-btn" id="btn-menu-resume">
+            RESUME SIMULATION (ESC)
+          </button>
+          <button class="secondary-action-btn" id="btn-menu-restart">
+            RESTART LV.1
+          </button>
+          <button class="ghost-action-btn" id="btn-menu-logout">
+            SWITCH ACCOUNT
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- USER-FRIENDLY WELCOME & LOGIN / SIGN UP OVERLAY -->
+    <div id="auth-overlay" class="modal-backdrop">
+      <div class="auth-card hud-panel">
+        <div class="auth-left">
+          <div class="auth-brand">
+            <span class="logo-mark"></span>
+            ZOMVIBE<span class="domain">.COM</span>
+          </div>
+          <h1>DEFEND THE OFF-GRID CITADEL</h1>
+          <p class="auth-tagline">
+            Command AI automatic rifle towers against relentless night swarms. Balance your solar grid, battery kWh, Bitcoin mining hashrate, and ammo dropships to survive.
+          </p>
+          <div class="auth-features">
+            <div class="feat-item">
+              <span class="feat-dot energy"></span>
+              <div>
+                <strong>Solar &amp; Battery Grid</strong>
+                <span>Charge kWh by day, prevent night blackouts</span>
+              </div>
+            </div>
+            <div class="feat-item">
+              <span class="feat-dot btc"></span>
+              <div>
+                <strong>Bitcoin ASIC Mining</strong>
+                <span>Mine ₿ BTC in real time &amp; throttle power draw</span>
+              </div>
+            </div>
+            <div class="feat-item">
+              <span class="feat-dot ammo"></span>
+              <div>
+                <strong>AI Towers &amp; Drone Dropships</strong>
+                <span>Order ammo, turrets &amp; upgrades mid-battle</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="auth-right">
+          <!-- Returning user quick-launch panel -->
+          <div id="auth-welcome-back" class="hidden">
+            <div class="welcome-badge">COMMANDER VERIFIED</div>
+            <h2 id="auth-welcome-name">Welcome back!</h2>
+            <p class="auth-sub">Your high scores and level progress are synced to your profile.</p>
+            <div class="welcome-best-box" id="auth-welcome-stats"></div>
+            <button class="primary-action-btn auth-submit-btn" id="btn-auth-play-now">
+              ENTER BATTLEFIELD
+            </button>
+            <button class="ghost-action-btn" id="btn-auth-switch" style="margin-top: 8px">
+              LOG OUT / SWITCH ACCOUNT
+            </button>
+          </div>
+
+          <!-- Login / Sign Up Tabs -->
+          <div id="auth-form-container">
+            <div class="auth-tabs">
+              <button class="auth-tab active" id="tab-login" type="button">SIGN IN</button>
+              <button class="auth-tab" id="tab-register" type="button">CREATE ACCOUNT</button>
+            </div>
+
+            <form id="auth-form" autocomplete="on">
+              <div class="input-group">
+                <label for="auth-username">Commander Username</label>
+                <input
+                  id="auth-username"
+                  type="text"
+                  placeholder="e.g. CyberWolf99"
+                  minlength="3"
+                  maxlength="20"
+                  required
+                  autocomplete="username"
+                />
+              </div>
+
+              <div class="input-group">
+                <label for="auth-password">Password</label>
+                <input
+                  id="auth-password"
+                  type="password"
+                  placeholder="Enter password (min 4 chars)"
+                  minlength="4"
+                  required
+                  autocomplete="current-password"
+                />
+              </div>
+
+              <div id="auth-error" class="auth-error hidden"></div>
+
+              <button type="submit" class="primary-action-btn auth-submit-btn" id="btn-auth-submit">
+                SIGN IN &amp; PLAY
+              </button>
+            </form>
+
+            <div class="auth-divider"><span>OR</span></div>
+
+            <button type="button" class="ghost-action-btn" id="btn-play-guest">
+              PLAY AS GUEST (SCORES NOT SAVED TO PROFILE)
+            </button>
+
+            <div class="auth-storage-note" id="auth-storage-note">
+              Checking ZomVibe.com cloud leaderboard...
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- GAME OVER MODAL -->
+    <div id="modal-overlay" class="modal-backdrop hidden">
+      <div class="modal-box hud-panel">
+        <h1 id="modal-title">BUNKER OVERRUN</h1>
+        <p id="modal-subtitle">The zombie horde breached the octagonal perimeter.</p>
+        <div class="modal-stats" id="modal-stats"></div>
+        <button class="primary-action-btn" id="btn-restart">REBOOT SIMULATION</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
