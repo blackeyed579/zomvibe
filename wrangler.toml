@@ -1,10 +1,24 @@
 name = "zomvibe"
-pages_build_output_dir = "dist"
-compatibility_date = "2025-01-01"
+main = "worker/index.ts"
+compatibility_date = "2026-12-13"
 
-# After running: npx wrangler d1 create zomvibe-db
-# Paste your generated database_id below!
-[[d1_databases]]
-binding = "DB"
-database_name = "zomvibe-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+# Optional: To enable the global cloud leaderboard with Cloudflare D1:
+# 1. Create a D1 database named "zomvibe-db" in Cloudflare Dashboard (or `npx wrangler d1 create zomvibe-db`)
+# 2. Run schema.sql against it (`npx wrangler d1 execute zomvibe-db --remote --file=./schema.sql`)
+# 3. Bind it as variable name "DB" in Cloudflare Dashboard -> Workers & Pages -> zomvibe -> Settings -> Bindings
+#    (or uncomment below and paste your database_id):
+#
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "zomvibe-db"
+# database_id = "YOUR_D1_DATABASE_ID"

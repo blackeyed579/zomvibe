@@ -1,42 +1,24 @@
 # Deploying ZomVibe to `https://zomvibe.com`
 
-ZomVibe is pre-configured for **Cloudflare Pages + Cloudflare D1 (Free Tier)** so you get:
-- Global CDN + instant automatic SSL for `zomvibe.com`
-- Real multi-user accounts (username + PBKDF2-SHA256 salted passwords)
-- Global High-Score Leaderboard stored in Cloudflare D1 SQLite
+ZomVibe is configured for **Cloudflare Workers with Static Assets + Cloudflare D1** so `npx wrangler deploy` (and Cloudflare Git auto-deploys) work out of the box.
 
----
+## 1. Automatic Git Deployment (Already Configured)
+- **Build command:** `npm run build`
+- **Deploy command:** `npx wrangler deploy`
+- Static assets in `dist/` are served from Cloudflare's edge, and `/api/*` routes are handled by `worker/index.ts`.
 
-## Step 1: Log in to Cloudflare Wrangler
-Run in `/Users/gayratkhuja/zomvibe`:
-```bash
-npx wrangler login
-```
+## 2. Connect Custom Domain (`zomvibe.com`)
+1. Open **Cloudflare Dashboard → Workers & Pages → `zomvibe` → Settings → Domains & Routes**.
+2. Click **Add → Custom domain** and enter **`zomvibe.com`** (and `www.zomvibe.com`).
 
-## Step 2: Create the D1 Database & Apply Schema
-```bash
-npx wrangler d1 create zomvibe-db
-```
-Copy the `database_id` printed in the terminal and paste it into `wrangler.toml` (replacing `REPLACE_WITH_YOUR_D1_DATABASE_ID`).
-
-Then initialize the tables in production:
-```bash
-npx wrangler d1 execute zomvibe-db --remote --file=./schema.sql
-```
-
-## Step 3: Build & Deploy to Cloudflare Pages
-```bash
-npm run build
-npx wrangler pages deploy dist --project-name=zomvibe
-```
-
-## Step 4: Bind the D1 Database & Connect `zomvibe.com`
-1. Open the **Cloudflare Dashboard → Workers & Pages → `zomvibe`**.
-2. Go to **Settings → Bindings → Add → D1 Database**:
-   - Variable name: `DB`
-   - D1 database: `zomvibe-db`
-3. Go to **Custom domains → Set up a custom domain**:
-   - Enter **`zomvibe.com`** (and optionally `www.zomvibe.com`).
-   - If `zomvibe.com` is on Cloudflare DNS, it configures DNS + SSL automatically in ~60 seconds. If your domain is at Namecheap/GoDaddy, point the CNAME record shown by Cloudflare to `zomvibe.pages.dev`.
-
-Once bound, `/api/health` returns `{ "ok": true }` and ZomVibe automatically switches from Local Profile Mode to **Cloud Leaderboard Mode**!
+## 3. Enable Global Cloud Accounts & Leaderboard (Cloudflare D1)
+Until D1 is bound, ZomVibe automatically uses local browser accounts. To enable global multi-user accounts & leaderboards across all devices:
+1. Create a D1 database named `zomvibe-db`:
+   ```bash
+   npx wrangler d1 create zomvibe-db
+   npx wrangler d1 execute zomvibe-db --remote --file=./schema.sql
+   ```
+2. In **Cloudflare Dashboard → Workers & Pages → `zomvibe` → Settings → Bindings**, add a **D1 Database** binding:
+   - **Variable name:** `DB`
+   - **D1 database:** `zomvibe-db`
+3. Redeploy — `/api/health` will return `{ "ok": true }` and the login screen will automatically show **Connected to ZomVibe.com Cloud Leaderboard**!
