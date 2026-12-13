@@ -9,6 +9,7 @@ import { HudController } from './ui/HudController';
 import { AuthService } from './services/AuthService';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+console.info('ZomVibe.com v1.0.1 initialized');
 
 const state = new GameState();
 const sfx = new SoundFX();

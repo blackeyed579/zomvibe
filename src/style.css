@@ -1040,7 +1040,7 @@ html {
 .hud-user-tag {
   color: #38bdf8;
   font-weight: 700;
-  max-width: 82px;
+  max-width: 112px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
