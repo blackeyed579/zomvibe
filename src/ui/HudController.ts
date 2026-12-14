@@ -331,6 +331,24 @@ export class HudController {
         return;
       }
 
+      if (e.key === 'z' || e.key === 'Z') {
+        this.sceneManager.toggleOverviewCamera();
+        this.syncZoomUI();
+        return;
+      }
+
+      if (e.key === '-' || e.key === '_') {
+        this.sceneManager.zoomBy(18);
+        this.syncZoomUI();
+        return;
+      }
+
+      if (e.key === '+' || e.key === '=') {
+        this.sceneManager.zoomBy(-18);
+        this.syncZoomUI();
+        return;
+      }
+
       if (e.key === '1') this.triggerAbility('napalm');
       else if (e.key === '2') this.triggerAbility('emp');
       else if (e.key === '3') this.triggerAbility('overclock');
@@ -354,6 +372,31 @@ export class HudController {
     // Camera & Audio Utility Controls
     this.el('btn-cam-reset').addEventListener('click', () => {
       this.sceneManager.resetCamera();
+      this.syncZoomUI();
+    });
+    this.el('btn-zoom-out').addEventListener('click', () => {
+      this.sceneManager.zoomBy(18);
+      this.syncZoomUI();
+    });
+    this.el('btn-zoom-in').addEventListener('click', () => {
+      this.sceneManager.zoomBy(-18);
+      this.syncZoomUI();
+    });
+    this.el('btn-cam-overview').addEventListener('click', () => {
+      this.sceneManager.toggleOverviewCamera();
+      this.syncZoomUI();
+    });
+    this.el('mob-btn-zoom-out').addEventListener('click', () => {
+      this.sceneManager.zoomBy(18);
+      this.syncZoomUI();
+    });
+    this.el('mob-btn-zoom-in').addEventListener('click', () => {
+      this.sceneManager.zoomBy(-18);
+      this.syncZoomUI();
+    });
+    this.el('mob-btn-overview').addEventListener('click', () => {
+      this.sceneManager.toggleOverviewCamera();
+      this.syncZoomUI();
     });
 
     const audioBtn = this.el('btn-audio-toggle');
@@ -423,6 +466,7 @@ export class HudController {
 
     this.el('mob-btn-cam').addEventListener('click', () => {
       this.sceneManager.resetCamera();
+      this.syncZoomUI();
       closeMobileDrawers();
     });
 
@@ -539,6 +583,16 @@ export class HudController {
       'info'
     );
     this.forceUpdate();
+  }
+
+  private syncZoomUI(): void {
+    const overview = this.sceneManager.isOverviewMode();
+    const deskBtn = this.el('btn-cam-overview');
+    const mobBtn = this.el('mob-btn-overview');
+    deskBtn.classList.toggle('active', overview);
+    deskBtn.textContent = overview ? 'CLOSE VIEW' : 'FULL MAP';
+    mobBtn.classList.toggle('active', overview);
+    mobBtn.textContent = overview ? 'CLOSE' : 'MAP';
   }
 
   private toggleGameSpeed(): void {

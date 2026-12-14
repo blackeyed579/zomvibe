@@ -76,6 +76,8 @@ export class SceneManager {
   private static readonly MAX_PARTICLES = 90;
   private static readonly MAX_SHOCKWAVES = 14;
   private static readonly MAX_MUZZLE_LIGHTS = 2;
+  private static readonly MIN_CAM_RADIUS = 20;
+  private static readonly MAX_CAM_RADIUS = 138;
 
   // Reusable scratch colors (zero per-frame GC allocations)
   private readonly daySkyColor = new THREE.Color(0x88c2f7);
@@ -97,7 +99,7 @@ export class SceneManager {
       45,
       window.innerWidth / window.innerHeight,
       0.5,
-      300
+      420
     );
 
     const ua = navigator.userAgent;
@@ -221,8 +223,8 @@ export class SceneManager {
   }
 
   private buildEnvironment(): void {
-    // Textured Urban Ground Terrain
-    const groundGeo = new THREE.CircleGeometry(125, 72);
+    // Textured Urban Ground Terrain (extended radius so full-map zoom-out sees zero cutoffs)
+    const groundGeo = new THREE.CircleGeometry(165, 72);
     const groundMat = new THREE.MeshStandardMaterial({
       map: this.textures.ground,
       color: 0x9aa6b5,
@@ -300,7 +302,10 @@ export class SceneManager {
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         if (this.lastPinchDist > 0) {
           const delta = this.lastPinchDist - dist;
-          this.targetRadius = Math.max(20, Math.min(82, this.targetRadius + delta * 0.14));
+          this.targetRadius = Math.max(
+            SceneManager.MIN_CAM_RADIUS,
+            Math.min(SceneManager.MAX_CAM_RADIUS, this.targetRadius + delta * 0.18)
+          );
           this.dirty = true;
         }
         this.lastPinchDist = dist;
@@ -313,7 +318,7 @@ export class SceneManager {
       this.prevMouse = { x: e.clientX, y: e.clientY };
 
       this.targetTheta -= dx * 0.0075;
-      this.targetPhi = Math.max(0.22, Math.min(Math.PI * 0.43, this.targetPhi - dy * 0.0065));
+      this.targetPhi = Math.max(0.12, Math.min(Math.PI * 0.43, this.targetPhi - dy * 0.0065));
       this.dirty = true;
     });
 
@@ -338,7 +343,11 @@ export class SceneManager {
       'wheel',
       (e) => {
         e.preventDefault();
-        this.targetRadius = Math.max(20, Math.min(82, this.targetRadius + e.deltaY * 0.03));
+        const zoomStep = e.ctrlKey ? e.deltaY * 0.35 : e.deltaY * 0.045;
+        this.targetRadius = Math.max(
+          SceneManager.MIN_CAM_RADIUS,
+          Math.min(SceneManager.MAX_CAM_RADIUS, this.targetRadius + zoomStep)
+        );
         this.dirty = true;
       },
       { passive: false }
@@ -351,6 +360,33 @@ export class SceneManager {
     this.targetTheta = Math.PI * 0.27;
     this.targetPhi = isPortrait ? Math.PI * 0.27 : Math.PI * 0.31;
     this.dirty = true;
+  }
+
+  public zoomBy(deltaRadius: number): void {
+    this.targetRadius = Math.max(
+      SceneManager.MIN_CAM_RADIUS,
+      Math.min(SceneManager.MAX_CAM_RADIUS, this.targetRadius + deltaRadius)
+    );
+    if (this.targetRadius > 90) {
+      this.targetPhi = Math.min(this.targetPhi, 0.28);
+    }
+    this.dirty = true;
+  }
+
+  public isOverviewMode(): boolean {
+    return this.targetRadius >= 92;
+  }
+
+  public toggleOverviewCamera(): boolean {
+    if (this.isOverviewMode()) {
+      this.resetCamera();
+      return false;
+    }
+    const isPortrait = window.innerHeight > window.innerWidth;
+    this.targetRadius = isPortrait ? 132 : 112;
+    this.targetPhi = 0.22;
+    this.dirty = true;
+    return true;
   }
 
   public getCityEnv(): CityEnvironment {
@@ -519,11 +555,13 @@ export class SceneManager {
     // Normalized 0 (night/assault sunFactor=0.12) -> 1 (day/prep sunFactor=1.0)
     const dayT = THREE.MathUtils.clamp((sunFactor - 0.12) / 0.88, 0, 1);
 
-    // Dramatic Day vs. Night Tonal Contrast (reuse scratch colors)
+    // Dramatic Day vs. Night Tonal Contrast + lighter fog when zoomed out for full-map clarity
     this.currentSkyColor.copy(this.nightSkyColor).lerp(this.daySkyColor, dayT);
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(this.currentSkyColor);
-      this.scene.fog.density = 0.0056 + (0.0014 - 0.0056) * dayT;
+      const baseDensity = 0.0056 + (0.0014 - 0.0056) * dayT;
+      const zoomFogScale = THREE.MathUtils.clamp(44 / Math.max(44, this.camRadius), 0.32, 1.0);
+      this.scene.fog.density = baseDensity * zoomFogScale;
     }
 
     this.renderer.toneMappingExposure = 1.06 + (1.38 - 1.06) * dayT;

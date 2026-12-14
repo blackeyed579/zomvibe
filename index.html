@@ -380,6 +380,11 @@
         </div>
 
         <div class="utility-pills">
+          <div class="zoom-btn-group" role="group" aria-label="Camera Zoom Controls">
+            <button class="util-btn zoom-step-btn" id="btn-zoom-out" type="button" title="Zoom Out [-]">−</button>
+            <button class="util-btn zoom-overview-btn" id="btn-cam-overview" type="button" title="Toggle Full-Map Overview [Z]">FULL MAP</button>
+            <button class="util-btn zoom-step-btn" id="btn-zoom-in" type="button" title="Zoom In [+]">+</button>
+          </div>
           <button class="util-btn" id="btn-cam-reset" type="button" title="Reset Camera Angle">RESET CAM</button>
           <button class="util-btn" id="btn-audio-toggle" type="button" title="Toggle Synth SFX">SFX: ON</button>
         </div>
@@ -388,6 +393,13 @@
           Click road: 🎯 Focus Fire / 💥 Shoot Barrels
         </div>
       </div>
+    </div>
+
+    <!-- MOBILE-ONLY COMPACT ZOOM & FULL-MAP STRIP -->
+    <div id="mobile-zoom-bar" aria-label="Mobile Camera Zoom">
+      <button class="util-btn mob-zoom-btn" id="mob-btn-zoom-out" type="button" aria-label="Zoom Out">−</button>
+      <button class="util-btn mob-zoom-btn mob-overview-btn" id="mob-btn-overview" type="button" aria-label="Full Map Overview">MAP</button>
+      <button class="util-btn mob-zoom-btn" id="mob-btn-zoom-in" type="button" aria-label="Zoom In">+</button>
     </div>
 
     <!-- MOBILE-ONLY POWER & AI TACTICAL POPOVER -->
@@ -503,7 +515,7 @@
         </div>
 
         <div class="menu-hotkeys-strip">
-          <strong>CONTROLS:</strong> [1–4] Abilities · [B] Shop · [F] 1×/2× · [Esc] Pause · Click Road: Focus Fire / Barrels / Supply Crates · Drag/Wheel: Camera
+          <strong>CONTROLS:</strong> [1–4] Abilities · [B] Shop · [F] 1×/2× · [Z] Full Map · [+/−] Zoom · [Esc] Pause · Click Road: Focus Fire / Barrels / Crates · Drag/Pinch/Wheel: Camera
         </div>
 
         <div class="menu-section">
