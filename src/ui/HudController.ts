@@ -112,10 +112,10 @@ export class HudController {
 
     const canExecute =
       (key === 'napalm' && s.napalmCooldown <= 0.05 && s.btcBalance >= 0.010) ||
-      (key === 'emp' && s.empCooldown <= 0.05 && s.batteryKwh >= 10 && !s.isBlackout) ||
+      (key === 'emp' && s.empCooldown <= 0.05 && s.batteryKwh >= 6 && !s.isBlackout) ||
       (key === 'overclock' &&
         s.overclockCooldown <= 0.05 &&
-        s.batteryKwh >= 8 &&
+        s.batteryKwh >= 5 &&
         !s.isBlackout) ||
       (key === 'weld' && s.weldCooldown <= 0.05 && s.btcBalance >= 0.015);
 
@@ -935,6 +935,17 @@ export class HudController {
 
     const actualMinerKw = s.isBlackout ? 0 : s.minerMaxKw * s.minerThrottle;
     this.el('hud-miner-kw').textContent = `${actualMinerKw.toFixed(1)} kW`;
+    const throttlePct = Math.round(s.minerThrottle * 100);
+    this.el<HTMLInputElement>('miner-throttle').value = String(throttlePct);
+    this.el('miner-throttle-val').textContent = `${throttlePct}%`;
+    this.el<HTMLInputElement>('mob-miner-throttle').value = String(throttlePct);
+    this.el('mob-miner-throttle-val').textContent = `${throttlePct}%`;
+    this.el('mob-grid-sub').textContent = `${throttlePct}% ASIC`;
+
+    const fpsEl = this.el('hud-fps');
+    fpsEl.textContent = `${s.fps} FPS`;
+    fpsEl.title = `Live Render: ${s.fps} FPS (${s.frameMs.toFixed(1)}ms avg, ${s.maxFrameMs.toFixed(1)}ms max)`;
+    fpsEl.style.color = s.fps >= 45 ? '#34d399' : s.fps >= 28 ? '#fbbf24' : '#f87171';
 
     this.el('hud-ammo-count').textContent = String(s.ammo);
     this.el('hud-turret-count').textContent = `${s.turretCount}/${s.maxTurrets}`;
@@ -997,13 +1008,13 @@ export class HudController {
       'btn-ability-emp',
       'cd-ability-emp',
       s.empCooldown,
-      s.batteryKwh >= 10 && !s.isBlackout
+      s.batteryKwh >= 6 && !s.isBlackout
     );
     this.updateAbilityButton(
       'btn-ability-overclock',
       'cd-ability-overclock',
       s.overclockCooldown,
-      s.batteryKwh >= 8 && !s.isBlackout,
+      s.batteryKwh >= 5 && !s.isBlackout,
       s.overclockActiveTimer
     );
     this.updateAbilityButton(

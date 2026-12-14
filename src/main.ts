@@ -77,8 +77,8 @@ hud.setAbilityHandlers({
   },
 
   emp: () => {
-    if (state.empCooldown > 0 || state.batteryKwh < 10 || state.isBlackout) return;
-    state.batteryKwh = Math.max(0, state.batteryKwh - 10);
+    if (state.empCooldown > 0 || state.batteryKwh < 6 || state.isBlackout) return;
+    state.batteryKwh = Math.max(0, state.batteryKwh - 6);
     state.empCooldown = 11 * state.getEffectiveCooldownMult('emp');
     const hits = zombieSystem.applyEmpPulse(29, 4.2, 70 * state.perkDamageMult, state);
     sceneManager.spawnShockwave(new THREE.Vector3(0, 0.25, 0), 0x38bdf8, 22);
@@ -89,12 +89,12 @@ hud.setAbilityHandlers({
       '#38bdf8',
       true
     );
-    state.addLog(`⚡ Tesla EMP Pulse stunned ${hits} hostiles (-10 kWh)!`, 'energy');
+    state.addLog(`⚡ Tesla EMP Pulse stunned ${hits} hostiles (-6 kWh)!`, 'energy');
   },
 
   overclock: () => {
-    if (state.overclockCooldown > 0 || state.batteryKwh < 8 || state.isBlackout) return;
-    state.batteryKwh = Math.max(0, state.batteryKwh - 8);
+    if (state.overclockCooldown > 0 || state.batteryKwh < 5 || state.isBlackout) return;
+    state.batteryKwh = Math.max(0, state.batteryKwh - 5);
     state.overclockCooldown = 14 * state.getEffectiveCooldownMult('overclock');
     state.overclockActiveTimer = 7.0;
     sfx.playOverclock();
@@ -195,12 +195,29 @@ let lastTime = performance.now();
 let prevPhase: GameState['phase'] = state.phase;
 let prevCombo = 0;
 let supplyCrateTimer = -1;
+let fpsFrameCount = 0;
+let fpsWindowMs = 0;
+let fpsMaxFrameMs = 0;
 
 function animate(now: number): void {
   requestAnimationFrame(animate);
 
-  const rawDt = Math.min(0.1, (now - lastTime) / 1000);
+  const elapsedMs = now - lastTime;
+  const rawDt = Math.min(0.1, elapsedMs / 1000);
   lastTime = now;
+
+  // Measure real render FPS & frame-time every 0.5s
+  fpsFrameCount++;
+  fpsWindowMs += elapsedMs;
+  if (elapsedMs > fpsMaxFrameMs) fpsMaxFrameMs = elapsedMs;
+  if (fpsWindowMs >= 500) {
+    state.fps = Math.round((fpsFrameCount * 1000) / fpsWindowMs);
+    state.frameMs = fpsWindowMs / fpsFrameCount;
+    state.maxFrameMs = fpsMaxFrameMs;
+    fpsFrameCount = 0;
+    fpsWindowMs = 0;
+    fpsMaxFrameMs = 0;
+  }
 
   // Freeze simulation delta when paused, scale by 1x/2x gameSpeed when active
   const dt = state.isPaused ? 0 : rawDt * state.gameSpeed;

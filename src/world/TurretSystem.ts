@@ -485,7 +485,26 @@ export class TurretSystem {
         head.add(muzzlePoint);
       }
 
-      // AI Laser Rangefinder Sight
+      // AI Laser Rangefinder Sight + Subtle Flamethrower Kill-Range Ring
+      if (type === 'flame') {
+        const rangeRingGeo = this.trackGeo(
+          new THREE.RingGeometry(FLAME_RANGE - 0.14, FLAME_RANGE, 36)
+        );
+        const rangeRingMat = this.trackMat(
+          new THREE.MeshBasicMaterial({
+            color: 0xf97316,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.2,
+            depthWrite: false,
+          })
+        );
+        const rangeRing = new THREE.Mesh(rangeRingGeo, rangeRingMat);
+        rangeRing.rotation.x = -Math.PI / 2;
+        rangeRing.position.y = -1.70;
+        root.add(rangeRing);
+      }
+
       const laserGeo = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(x, 2.4, z),
         new THREE.Vector3(x * 1.4, 0.5, z * 1.4),

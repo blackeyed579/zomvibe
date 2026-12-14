@@ -66,6 +66,8 @@
           <span class="score-lbl">PTS</span>
           <strong id="hud-score">0</strong>
         </div>
+
+        <span class="fps-badge" id="hud-fps" title="Live Render Frame Rate & Frame Time">60 FPS</span>
       </div>
 
       <!-- CENTER CLUSTER: DAY/NIGHT STATUS + DIFFICULTY -->
@@ -89,11 +91,11 @@
             <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
           </svg>
           <div class="res-text">
-            <span class="res-val"><strong id="hud-battery-kwh">45.0</strong> kWh</span>
+            <span class="res-val"><strong id="hud-battery-kwh">58.0</strong> kWh</span>
             <span class="res-sub positive" id="hud-net-kw">+7.8 kW</span>
           </div>
           <div class="mini-res-track">
-            <div class="mini-res-fill energy-fill" id="hud-battery-bar" style="width: 90%"></div>
+            <div class="mini-res-fill energy-fill" id="hud-battery-bar" style="width: 89%"></div>
           </div>
         </div>
 
@@ -327,14 +329,14 @@
             class="ability-btn ability-emp"
             id="btn-ability-emp"
             type="button"
-            title="Tesla EMP [2] — Arc shockwave stun (10 kWh)"
+            title="Tesla EMP [2] — Arc shockwave stun (6 kWh)"
           >
             <span class="ability-key">2</span>
             <svg class="ability-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
               <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
             </svg>
             <span class="ability-cd-overlay hidden" id="cd-ability-emp"></span>
-            <span class="ability-cost">10 kWh</span>
+            <span class="ability-cost">6 kWh</span>
             <span class="ability-name">EMP</span>
           </button>
 
@@ -342,7 +344,7 @@
             class="ability-btn ability-overclock"
             id="btn-ability-overclock"
             type="button"
-            title="AI Overclock [3] — Turret hyper-fire surge (8 kWh)"
+            title="AI Overclock [3] — Turret hyper-fire surge (5 kWh)"
           >
             <span class="ability-key">3</span>
             <svg class="ability-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -350,7 +352,7 @@
               <path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9l2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9l2.12-2.12" />
             </svg>
             <span class="ability-cd-overlay hidden" id="cd-ability-overclock"></span>
-            <span class="ability-cost">8 kWh</span>
+            <span class="ability-cost">5 kWh</span>
             <span class="ability-name">OVRCLK</span>
           </button>
 

@@ -107,7 +107,7 @@ export class GameState {
   // Level & Round Progression (Each Level consists of 3 Rounds)
   public round = 1; // Total global round (1, 2, 3 = Level 1; 4, 5, 6 = Level 2, etc.)
   public phase: 'prep' | 'combat' | 'gameover' = 'prep';
-  public prepTimer = 16;
+  public prepTimer = 26;
   public sunFactor = 1.0;
 
   // Score & High Scores
@@ -122,9 +122,15 @@ export class GameState {
   public netKw = 7.8;
 
   public batteryLevel = 1;
-  public batteryKwh = 45.0;
-  public batteryMaxKwh = 50.0;
+  public batteryKwh = 58.0;
+  public batteryMaxKwh = 65.0;
   public isBlackout = false;
+  public autoEcoTriggeredThisWave = false;
+
+  // Live Performance Telemetry
+  public fps = 60;
+  public frameMs = 16.7;
+  public maxFrameMs = 16.7;
 
   // 2. BITCOIN PILLAR (ASIC Hashrate + BTC Wallet Balance)
   public minerLevel = 1;
@@ -327,15 +333,16 @@ export class GameState {
     this.round = 1;
     this.phase = 'prep';
     this.isPaused = false;
-    this.prepTimer = 16;
+    this.prepTimer = 26;
     this.sunFactor = 1.0;
     this.score = 0;
 
     this.solarLevel = 1;
     this.batteryLevel = 1;
-    this.batteryMaxKwh = 50.0;
-    this.batteryKwh = 45.0;
+    this.batteryMaxKwh = 65.0;
+    this.batteryKwh = 58.0;
     this.isBlackout = false;
+    this.autoEcoTriggeredThisWave = false;
 
     this.minerLevel = 1;
     this.minerThrottle = 1.0;
@@ -395,7 +402,7 @@ export class GameState {
 
     this.turretCount = this.turretRoster.length;
     this.solarPeakKw = (14.0 + (this.solarLevel - 1) * 9.0) * this.perkSolarMult;
-    this.batteryMaxKwh = 50.0 + (this.batteryLevel - 1) * 40.0;
+    this.batteryMaxKwh = 65.0 + (this.batteryLevel - 1) * 40.0;
     this.baseHashrateTHs = 140 + (this.minerLevel - 1) * 105;
     this.minerMaxKw = 6.0 + (this.minerLevel - 1) * 3.2;
   }
@@ -539,6 +546,20 @@ export class GameState {
 
     const timeCompression = 0.22;
     this.batteryKwh += this.netKw * timeCompression * dt;
+
+    // Smart Auto-Eco protection: gently throttle ASIC miners to 25% if battery dips below 24% during night combat
+    if (this.phase === 'prep') {
+      this.autoEcoTriggeredThisWave = false;
+    } else if (
+      !this.autoEcoTriggeredThisWave &&
+      this.batteryKwh < this.batteryMaxKwh * 0.24 &&
+      this.minerThrottle > 0.25 &&
+      this.netKw < 0
+    ) {
+      this.autoEcoTriggeredThisWave = true;
+      this.minerThrottle = 0.25;
+      this.addLog('🔋 Auto-Eco: ASIC miners throttled to 25% to protect turret power!', 'energy');
+    }
 
     if (this.batteryKwh <= 0) {
       this.batteryKwh = 0;

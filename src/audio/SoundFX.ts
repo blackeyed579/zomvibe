@@ -21,6 +21,8 @@ export class SoundFX {
   private lastKillMs = 0;
   private lastFlameMs = 0;
   private lastRailMs = 0;
+  private lastExplosionMs = 0;
+  private lastComboMs = 0;
 
   private ensureContext(): { ctx: AudioContext; out: AudioNode } | null {
     if (!this.enabled) return null;
@@ -383,8 +385,11 @@ export class SoundFX {
   }
 
   public playExplosion(): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastExplosionMs < 120) return;
     const audio = this.ensureContext();
     if (!audio || !this.blastNoiseBuffer) return;
+    this.lastExplosionMs = nowMs;
     const { ctx, out } = audio;
     const now = ctx.currentTime;
 
@@ -482,8 +487,11 @@ export class SoundFX {
   }
 
   public playComboChime(combo: number): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastComboMs < 300) return;
     const audio = this.ensureContext();
     if (!audio) return;
+    this.lastComboMs = nowMs;
     const { ctx, out } = audio;
     const now = ctx.currentTime;
     const semitones = Math.min(18, Math.max(0, combo - 1));

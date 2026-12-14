@@ -210,6 +210,18 @@ html {
   font-weight: 800;
 }
 
+.fps-badge {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
 /* CENTER CLUSTER: DAY/NIGHT PILL + DIFFICULTY */
 .hud-center {
   border-radius: 999px;
@@ -2121,15 +2133,29 @@ html {
   .hud-right {
     grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
     height: auto;
     padding: 4px;
     gap: 4px;
   }
 
-  .hud-right .speed-toggle-btn,
   .hud-right .shop-toggle-btn,
   .hud-right .menu-trigger-btn {
+    display: none;
+  }
+
+  .hud-right .speed-toggle-btn {
+    display: inline-flex;
+    padding: 4px 8px;
+    font-size: 0.66rem;
+    align-self: stretch;
+  }
+
+  .hud-right .speed-toggle-btn kbd {
+    display: none;
+  }
+
+  .fps-badge {
     display: none;
   }
 
@@ -2260,6 +2286,12 @@ html {
     transform: translateY(0);
     opacity: 1;
     pointer-events: auto;
+  }
+
+  /* Mobile already has GRID/AI popover and LAUNCH dock button — hide duplicates inside shop drawer */
+  #drone-shop .shop-grid-strip,
+  #drone-shop .wave-controls {
+    display: none;
   }
 
   .mobile-close-btn {
