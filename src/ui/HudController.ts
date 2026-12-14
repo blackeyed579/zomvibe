@@ -51,21 +51,30 @@ export class HudController {
   }
 
   private bindEvents(): void {
-    // ASIC Miner Power Throttle Slider
-    const throttleInput = this.el<HTMLInputElement>('miner-throttle');
-    throttleInput.addEventListener('input', () => {
-      const pct = Number(throttleInput.value);
+    // ASIC Miner Power Throttle Sliders (Desktop + Mobile synced)
+    const syncThrottle = (pct: number) => {
       this.state.minerThrottle = pct / 100;
+      this.el<HTMLInputElement>('miner-throttle').value = String(pct);
       this.el('miner-throttle-val').textContent = `${pct}%`;
+      this.el<HTMLInputElement>('mob-miner-throttle').value = String(pct);
+      this.el('mob-miner-throttle-val').textContent = `${pct}%`;
+      this.el('mob-grid-sub').textContent = `${pct}% ASIC`;
+    };
+
+    this.el<HTMLInputElement>('miner-throttle').addEventListener('input', (e) => {
+      syncThrottle(Number((e.target as HTMLInputElement).value));
+    });
+    this.el<HTMLInputElement>('mob-miner-throttle').addEventListener('input', (e) => {
+      syncThrottle(Number((e.target as HTMLInputElement).value));
     });
 
-    // AI Firing Doctrine Buttons
+    // AI Firing Doctrine Buttons (Desktop + Mobile synced)
     const docBtns = document.querySelectorAll<HTMLButtonElement>('.doc-btn');
     docBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
-        docBtns.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.state.doctrine = (btn.dataset.doctrine as FiringDoctrine) || 'balanced';
+        const chosen = (btn.dataset.doctrine as FiringDoctrine) || 'balanced';
+        docBtns.forEach((b) => b.classList.toggle('active', b.dataset.doctrine === chosen));
+        this.state.doctrine = chosen;
         this.state.addLog(
           `🤖 AI Turret Doctrine set to ${this.state.doctrine.toUpperCase()}.`,
           'info'
@@ -73,13 +82,13 @@ export class HudController {
       });
     });
 
-    // Difficulty Mode Buttons (Normal / Hard / Ultra Hard)
+    // Difficulty Mode Buttons (Normal / Hard / Ultra Hard — Desktop + Mobile synced)
     const diffBtns = document.querySelectorAll<HTMLButtonElement>('.diff-btn');
     diffBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
-        diffBtns.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.state.difficulty = (btn.dataset.diff as DifficultyMode) || 'normal';
+        const chosen = (btn.dataset.diff as DifficultyMode) || 'normal';
+        diffBtns.forEach((b) => b.classList.toggle('active', b.dataset.diff === chosen));
+        this.state.difficulty = chosen;
         const nextCount = this.state.getWaveZombieCount(this.state.round);
         this.state.addLog(
           `${this.state.getDifficultyLabel()} Mode engaged — Round ${this.state.round} swarm: ${nextCount} zombies!`,
@@ -147,16 +156,70 @@ export class HudController {
     });
 
     const audioBtn = this.el('btn-audio-toggle');
-    audioBtn.addEventListener('click', () => {
+    const mobAudioBtn = this.el('mob-btn-sfx');
+    const toggleAudio = () => {
       this.sfx.enabled = !this.sfx.enabled;
-      audioBtn.textContent = this.sfx.enabled ? 'SFX: ON' : 'SFX: OFF';
-    });
+      const label = this.sfx.enabled ? 'SFX: ON' : 'SFX: OFF';
+      audioBtn.textContent = label;
+      mobAudioBtn.textContent = label;
+    };
+    audioBtn.addEventListener('click', toggleAudio);
+    mobAudioBtn.addEventListener('click', toggleAudio);
 
     const toggleShopBtn = this.el('btn-toggle-shop');
     const shopEl = this.el('drone-shop');
     toggleShopBtn.addEventListener('click', () => {
       const collapsed = shopEl.classList.toggle('collapsed');
       toggleShopBtn.textContent = collapsed ? 'SHOW SHOP' : 'HIDE SHOP';
+    });
+
+    // Mobile Bottom Dock & Popover Controls
+    const mobShopBtn = this.el('mob-btn-shop');
+    const mobGridBtn = this.el('mob-btn-grid');
+    const mobGridPopover = this.el('mobile-grid-popover');
+
+    const closeMobileDrawers = () => {
+      shopEl.classList.remove('mobile-open');
+      mobShopBtn.classList.remove('active');
+      mobGridPopover.classList.add('hidden');
+      mobGridBtn.classList.remove('active');
+    };
+
+    mobShopBtn.addEventListener('click', () => {
+      const willOpen = !shopEl.classList.contains('mobile-open');
+      closeMobileDrawers();
+      if (willOpen) {
+        shopEl.classList.add('mobile-open');
+        mobShopBtn.classList.add('active');
+      }
+    });
+
+    this.el('btn-close-shop-mobile').addEventListener('click', closeMobileDrawers);
+
+    mobGridBtn.addEventListener('click', () => {
+      const willOpen = mobGridPopover.classList.contains('hidden');
+      closeMobileDrawers();
+      if (willOpen) {
+        mobGridPopover.classList.remove('hidden');
+        mobGridBtn.classList.add('active');
+      }
+    });
+
+    this.el('btn-close-grid-mobile').addEventListener('click', closeMobileDrawers);
+
+    this.el('mob-btn-wave').addEventListener('click', () => {
+      closeMobileDrawers();
+      this.el('btn-next-wave').click();
+    });
+
+    this.el('mob-btn-menu').addEventListener('click', () => {
+      closeMobileDrawers();
+      this.togglePauseMenu();
+    });
+
+    this.el('mob-btn-cam').addEventListener('click', () => {
+      this.sceneManager.resetCamera();
+      closeMobileDrawers();
     });
   }
 
@@ -567,17 +630,21 @@ export class HudController {
     this.el('hud-turret-lvl').textContent = `Mk ${s.rifleTier}`;
     this.el('hud-bunker-hp').textContent = `${Math.ceil(s.bunkerHp)} / ${s.bunkerMaxHp}`;
 
-    // Bottom-Center Perimeter Integrity Bar
+    // Bottom-Center Perimeter Integrity Bar + Mobile Dock HP Strip
     const hpPct = Math.max(0, Math.min(100, (s.bunkerHp / s.bunkerMaxHp) * 100));
     this.el('hud-bunker-hp-pct').textContent = `${Math.round(hpPct)}%`;
-    const hpBar = this.el('hud-bunker-bar');
-    hpBar.style.width = `${hpPct}%`;
-    hpBar.style.background =
+    const hpGrad =
       hpPct < 30
         ? 'linear-gradient(90deg, #b91c1c, #ef4444)'
         : hpPct < 60
         ? 'linear-gradient(90deg, #d97706, #fbbf24)'
         : 'linear-gradient(90deg, #0284c7, #38bdf8)';
+    const hpBar = this.el('hud-bunker-bar');
+    hpBar.style.width = `${hpPct}%`;
+    hpBar.style.background = hpGrad;
+    const mobHpBar = this.el('mob-bunker-bar');
+    mobHpBar.style.width = `${hpPct}%`;
+    mobHpBar.style.background = hpGrad;
 
     // Alert Banner
     const alertBanner = this.el('alert-banner');
@@ -626,20 +693,29 @@ export class HudController {
     updateBtn('buy-miner', 'cost-miner', 'miner');
     updateBtn('buy-repair', 'cost-repair', 'repair', s.bunkerHp >= s.bunkerMaxHp);
 
-    // Wave Footer
+    // Wave Footer (Desktop + Mobile Dock synced)
     const nextWaveBtn = this.el<HTMLButtonElement>('btn-next-wave');
+    const mobWaveBtn = this.el<HTMLButtonElement>('mob-btn-wave');
     if (s.phase === 'prep') {
       const nextCount = s.getWaveZombieCount(s.round);
       this.el('hud-zombies-remaining').textContent = `Lv.${currLvl} R${rInLvl}/3: ${nextCount} Zombies`;
       this.el('hud-prep-timer').textContent = `Night in ${Math.ceil(s.prepTimer)}s`;
       nextWaveBtn.disabled = s.isPaused;
       nextWaveBtn.textContent = `🚨 LAUNCH ${nextCount}-ZOMBIE WAVE (+₿0.0080)`;
+      mobWaveBtn.disabled = s.isPaused;
+      this.el('mob-wave-title').textContent = 'LAUNCH';
+      this.el('mob-wave-sub').textContent = `${nextCount}🧟 • ${Math.ceil(s.prepTimer)}s`;
     } else {
       this.el('hud-zombies-remaining').textContent = `Hostiles Remaining: ${s.zombiesRemainingInWave}`;
       this.el('hud-prep-timer').textContent = `LV.${currLvl} R${rInLvl}/3 ACTIVE`;
       nextWaveBtn.disabled = true;
       nextWaveBtn.textContent = `⚔️ DEFENDING LV.${currLvl} ROUND ${rInLvl}/3...`;
+      mobWaveBtn.disabled = true;
+      this.el('mob-wave-title').textContent = 'COMBAT';
+      this.el('mob-wave-sub').textContent = `${s.zombiesRemainingInWave} LEFT`;
     }
+
+    this.el('mob-shop-sub').textContent = droneStat.busy ? 'INBOUND' : `₿${s.btcBalance.toFixed(3)}`;
 
     // Event Log
     const latestId = s.logs.length > 0 ? s.logs[s.logs.length - 1].id : 0;

@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>ZOMVIBE.COM — AI Turret, Solar & Bitcoin Survival Defense</title>
     <meta
       name="description"
@@ -165,7 +168,10 @@
           <h2>DROPSHIP TERMINAL</h2>
           <p>Orbital quadcopter logistics • ₿ BTC</p>
         </div>
-        <div class="drone-status-pill" id="hud-drone-status">PAD READY</div>
+        <div class="shop-header-right">
+          <div class="drone-status-pill" id="hud-drone-status">PAD READY</div>
+          <button class="mobile-close-btn" id="btn-close-shop-mobile" type="button" aria-label="Close Dropship">✕</button>
+        </div>
       </div>
 
       <div class="shop-items">
@@ -300,6 +306,63 @@
       </div>
       <div id="event-log" class="hud-panel"></div>
     </div>
+
+    <!-- MOBILE-ONLY POWER & AI TACTICAL POPOVER -->
+    <div id="mobile-grid-popover" class="hud-panel hidden">
+      <div class="mob-pop-header">
+        <span>POWER GRID &amp; AI CONTROLS</span>
+        <button class="mobile-close-btn" id="btn-close-grid-mobile" type="button">✕</button>
+      </div>
+      <div class="mob-pop-row">
+        <label for="mob-miner-throttle">ASIC Mining Power: <strong id="mob-miner-throttle-val">100%</strong></label>
+        <input type="range" id="mob-miner-throttle" min="0" max="100" step="5" value="100" />
+      </div>
+      <div class="mob-pop-row">
+        <label>AI Firing Doctrine</label>
+        <div class="doctrine-row">
+          <button class="doc-btn" data-doctrine="conserve">ECO-AIM</button>
+          <button class="doc-btn active" data-doctrine="balanced">BALANCED</button>
+          <button class="doc-btn" data-doctrine="overdrive">OVERDRIVE</button>
+        </div>
+      </div>
+      <div class="mob-pop-row">
+        <label>Swarm Difficulty</label>
+        <div class="difficulty-row">
+          <button class="diff-btn active" data-diff="normal">NORMAL</button>
+          <button class="diff-btn" data-diff="hard">HARD</button>
+          <button class="diff-btn ultra" data-diff="ultrahard">ULTRA</button>
+        </div>
+      </div>
+      <div class="mob-pop-utils">
+        <button class="util-btn" id="mob-btn-cam">RESET CAM</button>
+        <button class="util-btn" id="mob-btn-sfx">SFX: ON</button>
+      </div>
+    </div>
+
+    <!-- MOBILE-ONLY BOTTOM ACTION DOCK -->
+    <nav id="mobile-dock" class="hud-panel" aria-label="Mobile Controls">
+      <div class="mob-hp-strip">
+        <div class="mob-hp-fill" id="mob-bunker-bar" style="width: 100%"></div>
+      </div>
+      <div class="mob-dock-btns">
+        <button class="mob-dock-btn shop" id="mob-btn-shop" type="button">
+          <span class="mob-btn-title">DROPSHIP</span>
+          <span class="mob-btn-sub" id="mob-shop-sub">SHOP</span>
+        </button>
+        <button class="mob-dock-btn grid" id="mob-btn-grid" type="button">
+          <span class="mob-btn-title">GRID / AI</span>
+          <span class="mob-btn-sub" id="mob-grid-sub">100% ASIC</span>
+        </button>
+        <button class="mob-dock-btn wave" id="mob-btn-wave" type="button">
+          <span class="mob-btn-title" id="mob-wave-title">LAUNCH</span>
+          <span class="mob-btn-sub" id="mob-wave-sub">16s</span>
+        </button>
+        <button class="mob-dock-btn menu" id="mob-btn-menu" type="button">
+          <span class="mob-btn-title">MENU</span>
+          <span class="mob-btn-sub">SCORES</span>
+        </button>
+      </div>
+    </nav>
 
     <!-- PAUSE, HIGH SCORE & LEVEL PROGRESSION MENU MODAL -->
     <div id="pause-menu-modal" class="modal-backdrop hidden">

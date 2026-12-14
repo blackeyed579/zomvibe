@@ -52,6 +52,8 @@ export class SceneManager {
 
   private isDragging = false;
   private prevMouse = { x: 0, y: 0 };
+  private activePointers = new Map<number, { x: number; y: number }>();
+  private lastPinchDist = 0;
 
   private particles: Particle[] = [];
   private shockwaves: Shockwave[] = [];
@@ -135,6 +137,10 @@ export class SceneManager {
 
     this.buildSkyAndStars();
     this.buildEnvironment();
+    this.resetCamera();
+    this.camRadius = this.targetRadius;
+    this.camTheta = this.targetTheta;
+    this.camPhi = this.targetPhi;
     this.updateCameraPosition();
     this.bindInput(canvas);
 
@@ -298,39 +304,79 @@ export class SceneManager {
   }
 
   private bindInput(canvas: HTMLCanvasElement): void {
+    canvas.style.touchAction = 'none';
+
     canvas.addEventListener('pointerdown', (e) => {
-      this.isDragging = true;
-      this.prevMouse = { x: e.clientX, y: e.clientY };
+      canvas.setPointerCapture(e.pointerId);
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (this.activePointers.size === 1) {
+        this.isDragging = true;
+        this.prevMouse = { x: e.clientX, y: e.clientY };
+      } else if (this.activePointers.size === 2) {
+        this.isDragging = false;
+        const pts = Array.from(this.activePointers.values());
+        this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      }
     });
 
-    window.addEventListener('pointermove', (e) => {
+    canvas.addEventListener('pointermove', (e) => {
+      if (!this.activePointers.has(e.pointerId)) return;
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (this.activePointers.size === 2) {
+        // Two-finger pinch-to-zoom
+        const pts = Array.from(this.activePointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (this.lastPinchDist > 0) {
+          const delta = this.lastPinchDist - dist;
+          this.targetRadius = Math.max(20, Math.min(82, this.targetRadius + delta * 0.14));
+        }
+        this.lastPinchDist = dist;
+        return;
+      }
+
       if (!this.isDragging) return;
       const dx = e.clientX - this.prevMouse.x;
       const dy = e.clientY - this.prevMouse.y;
       this.prevMouse = { x: e.clientX, y: e.clientY };
 
-      this.targetTheta -= dx * 0.007;
-      this.targetPhi = Math.max(0.22, Math.min(Math.PI * 0.43, this.targetPhi - dy * 0.006));
+      this.targetTheta -= dx * 0.0075;
+      this.targetPhi = Math.max(0.22, Math.min(Math.PI * 0.43, this.targetPhi - dy * 0.0065));
     });
 
-    window.addEventListener('pointerup', () => {
-      this.isDragging = false;
-    });
+    const releasePointer = (e: PointerEvent) => {
+      this.activePointers.delete(e.pointerId);
+      if (this.activePointers.size < 2) {
+        this.lastPinchDist = 0;
+      }
+      if (this.activePointers.size === 1) {
+        const remaining = Array.from(this.activePointers.values())[0];
+        this.prevMouse = { x: remaining.x, y: remaining.y };
+        this.isDragging = true;
+      } else {
+        this.isDragging = false;
+      }
+    };
+
+    canvas.addEventListener('pointerup', releasePointer);
+    canvas.addEventListener('pointercancel', releasePointer);
 
     canvas.addEventListener(
       'wheel',
       (e) => {
         e.preventDefault();
-        this.targetRadius = Math.max(20, Math.min(72, this.targetRadius + e.deltaY * 0.03));
+        this.targetRadius = Math.max(20, Math.min(82, this.targetRadius + e.deltaY * 0.03));
       },
       { passive: false }
     );
   }
 
   public resetCamera(): void {
-    this.targetRadius = 43;
+    const isPortrait = window.innerHeight > window.innerWidth;
+    this.targetRadius = isPortrait ? 64 : 43;
     this.targetTheta = Math.PI * 0.27;
-    this.targetPhi = Math.PI * 0.30;
+    this.targetPhi = isPortrait ? Math.PI * 0.27 : Math.PI * 0.30;
   }
 
   public addCameraShake(amount: number): void {
