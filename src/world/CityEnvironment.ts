@@ -28,7 +28,7 @@ export class CityEnvironment {
 
   private createBuildingWindowTexture(baseHex: string, accentHex: string): THREE.CanvasTexture {
     const w = 256;
-    const h = 256;
+    const h = 160;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -37,30 +37,82 @@ export class CityEnvironment {
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle concrete brick/panel lines
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-    ctx.lineWidth = 2;
-    for (let y = 0; y < h; y += 32) {
+    // Weathering, grime, soot & blast scorch marks
+    for (let i = 0; i < 65; i++) {
+      const x = Math.random() * w;
+      const y = Math.random() * h;
+      const r = Math.random() * 26 + 8;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(
+        0,
+        Math.random() > 0.45 ? 'rgba(10, 12, 16, 0.55)' : 'rgba(90, 78, 66, 0.28)'
+      );
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Cracked brick / concrete fissures
+    ctx.strokeStyle = 'rgba(8, 10, 14, 0.78)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 12; i++) {
+      ctx.beginPath();
+      let cx = Math.random() * w;
+      let cy = Math.random() * h;
+      ctx.moveTo(cx, cy);
+      for (let s = 0; s < 4; s++) {
+        cx += (Math.random() - 0.5) * 42;
+        cy += (Math.random() - 0.3) * 32;
+        ctx.lineTo(cx, cy);
+      }
       ctx.stroke();
     }
 
-    // Lit & unlit apartment/shop windows
+    // Single-storey storefront windows (mix of dimly lit, shattered dark & boarded-up planks)
     const cols = 4;
-    const rows = 4;
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const wx = 18 + c * 60;
-        const wy = 18 + r * 60;
-        const lit = (r * 7 + c * 13) % 3 !== 0;
-        ctx.fillStyle = lit ? accentHex : '#0f172a';
-        ctx.fillRect(wx, wy, 32, 38);
-        ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(wx, wy, 32, 38);
+    for (let c = 0; c < cols; c++) {
+      const wx = 16 + c * 60;
+      const wy = 46;
+      const winW = 40;
+      const winH = 66;
+      const state = (c * 7 + baseHex.charCodeAt(1)) % 3;
+
+      // Dark interior or dim flickering interior light
+      ctx.fillStyle = state === 0 ? accentHex : '#090d14';
+      ctx.fillRect(wx, wy, winW, winH);
+
+      // Jagged shattered glass shards inside broken windows
+      if (state !== 0) {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.beginPath();
+        ctx.moveTo(wx, wy);
+        ctx.lineTo(wx + 16, wy);
+        ctx.lineTo(wx + 6, wy + 24);
+        ctx.closePath();
+        ctx.fill();
       }
+
+      // Wooden barricade planks nailed crookedly across broken storefront windows
+      if (state === 2) {
+        ctx.fillStyle = '#6b4423';
+        ctx.save();
+        ctx.translate(wx + winW / 2, wy + 22);
+        ctx.rotate(-0.14);
+        ctx.fillRect(-24, -5, 48, 10);
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(wx + winW / 2, wy + 44);
+        ctx.rotate(0.11);
+        ctx.fillRect(-24, -5, 48, 10);
+        ctx.restore();
+      }
+
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(wx, wy, winW, winH);
     }
 
     const tex = new THREE.CanvasTexture(canvas);
@@ -377,15 +429,28 @@ export class CityEnvironment {
   }
 
   private buildCityBlocks(): void {
-    // 4 Urban City Blocks positioned neatly in the 4 diagonal quadrants (outside the 4 avenues)
-    const warmTex = this.createBuildingWindowTexture('#243044', '#fde047');
-    const cyanTex = this.createBuildingWindowTexture('#1e293b', '#7dd3fc');
-    const brickTex = this.createBuildingWindowTexture('#3b2826', '#fbbf24');
+    // Low-profile 1-storey damaged post-apocalyptic storefronts & ruins (3.0m–4.2m tall)
+    // so they frame the city streets authentically WITHOUT ever blocking the camera view!
+    const warmTex = this.createBuildingWindowTexture('#323944', '#d9a83e');
+    const cyanTex = this.createBuildingWindowTexture('#28313d', '#5ba4cf');
+    const brickTex = this.createBuildingWindowTexture('#46312d', '#d98a36');
 
-    const roofMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.8,
-      metalness: 0.25,
+    const charredRoofMat = new THREE.MeshStandardMaterial({
+      map: this.textures.concrete,
+      bumpMap: this.textures.concreteBump,
+      bumpScale: 0.05,
+      color: 0x262b33,
+      roughness: 0.92,
+      metalness: 0.1,
+    });
+    const rubbleMat = new THREE.MeshStandardMaterial({
+      color: 0x4b5563,
+      roughness: 0.92,
+      metalness: 0.08,
+    });
+    const beamMat = new THREE.MeshStandardMaterial({
+      color: 0x3b2618,
+      roughness: 0.88,
     });
 
     const buildingConfigs: {
@@ -397,26 +462,28 @@ export class CityEnvironment {
       tex: THREE.CanvasTexture;
       sign?: { text: string; color: string };
     }[] = [
-      // North-West Block (Hardware Store + Apartments)
-      { x: -24, z: -23, w: 12, h: 7.5, d: 9, tex: warmTex, sign: { text: 'HARDWARE', color: '#facc15' } },
-      { x: -37, z: -24, w: 10, h: 13.5, d: 11, tex: cyanTex },
-      { x: -25, z: -36, w: 13, h: 11, d: 10, tex: brickTex },
+      // North-West Quadrant (Damaged 1-Storey Hardware Store & Garage Ruin)
+      { x: -24, z: -23, w: 12, h: 3.8, d: 8.5, tex: warmTex, sign: { text: 'HARDWARE', color: '#facc15' } },
+      { x: -37, z: -24, w: 9.5, h: 3.3, d: 9.5, tex: cyanTex },
+      { x: -25, z: -36, w: 11.5, h: 3.6, d: 8.5, tex: brickTex },
 
-      // North-East Block (Corner Diner + Tower)
-      { x: 24, z: -23, w: 11, h: 6.5, d: 9, tex: brickTex, sign: { text: '24H DINER', color: '#fb7185' } },
-      { x: 37, z: -24, w: 11, h: 15, d: 11, tex: warmTex },
-      { x: 25, z: -37, w: 12, h: 10.5, d: 10, tex: cyanTex },
+      // North-East Quadrant (Damaged 1-Storey 24H Diner & Strip Mall)
+      { x: 24, z: -23, w: 11, h: 3.5, d: 8.5, tex: brickTex, sign: { text: '24H DINER', color: '#fb7185' } },
+      { x: 37, z: -24, w: 10, h: 4.1, d: 9.5, tex: warmTex },
+      { x: 25, z: -37, w: 11, h: 3.4, d: 8.5, tex: cyanTex },
 
-      // South-West Block (Zom-Mart + Suburb Block)
-      { x: -24, z: 24, w: 12, h: 7.2, d: 9.5, tex: cyanTex, sign: { text: 'ZOM-MART', color: '#38bdf8' } },
-      { x: -38, z: 25, w: 10, h: 12.5, d: 11, tex: warmTex },
-      { x: -24, z: 37, w: 12, h: 9.5, d: 10, tex: brickTex },
+      // South-West Quadrant (Damaged 1-Storey Zom-Mart & Auto Shop)
+      { x: -24, z: 24, w: 11.5, h: 3.7, d: 8.5, tex: cyanTex, sign: { text: 'ZOM-MART', color: '#38bdf8' } },
+      { x: -38, z: 25, w: 9.5, h: 3.2, d: 9.0, tex: warmTex },
+      { x: -24, z: 37, w: 11, h: 3.5, d: 8.5, tex: brickTex },
 
-      // South-East Block (Power Co + Depot)
-      { x: 25, z: 24, w: 12, h: 8.0, d: 9.5, tex: warmTex, sign: { text: 'POWER CO', color: '#34d399' } },
-      { x: 38, z: 25, w: 11, h: 14, d: 11, tex: brickTex },
-      { x: 25, z: 38, w: 11, h: 10, d: 10, tex: cyanTex },
+      // South-East Quadrant (Damaged 1-Storey Power Substation & Warehouse)
+      { x: 25, z: 24, w: 11.5, h: 3.9, d: 8.5, tex: warmTex, sign: { text: 'POWER CO', color: '#34d399' } },
+      { x: 38, z: 25, w: 10, h: 3.4, d: 9.0, tex: brickTex },
+      { x: 25, z: 38, w: 10.5, h: 3.3, d: 8.5, tex: cyanTex },
     ];
+
+    const rubbleGeo = new THREE.DodecahedronGeometry(0.65, 0);
 
     for (const cfg of buildingConfigs) {
       const bGroup = new THREE.Group();
@@ -424,34 +491,74 @@ export class CityEnvironment {
 
       const wallMat = new THREE.MeshStandardMaterial({
         map: cfg.tex,
-        roughness: 0.72,
-        metalness: 0.15,
+        bumpMap: this.textures.concreteBump,
+        bumpScale: 0.04,
+        roughness: 0.85,
+        metalness: 0.08,
         emissiveMap: cfg.tex,
-        emissive: new THREE.Color(0xfff5cc),
-        emissiveIntensity: 0.35,
+        emissive: new THREE.Color(0xffe6a3),
+        emissiveIntensity: 0.22,
       });
 
+      // Main 1-storey damaged storefront shell
       const body = new THREE.Mesh(
         new THREE.BoxGeometry(cfg.w, cfg.h, cfg.d),
-        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+        [wallMat, wallMat, charredRoofMat, charredRoofMat, wallMat, wallMat]
       );
       body.position.y = cfg.h / 2;
       body.castShadow = true;
       body.receiveShadow = true;
       bGroup.add(body);
 
-      // Rooftop AC unit box
-      const ac = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.1, 1.8), roofMat);
-      ac.position.set(cfg.w * 0.2, cfg.h + 0.55, -cfg.d * 0.15);
-      bGroup.add(ac);
+      // Broken / jagged parapet wall fragments along roofline (shows blast damage)
+      const p1 = new THREE.Mesh(new THREE.BoxGeometry(cfg.w * 0.42, 0.72, 0.35), charredRoofMat);
+      p1.position.set(-cfg.w * 0.24, cfg.h + 0.3, cfg.z < 0 ? cfg.d / 2 - 0.18 : -cfg.d / 2 + 0.18);
+      p1.rotation.z = -0.06;
+      const p2 = new THREE.Mesh(new THREE.BoxGeometry(cfg.w * 0.28, 0.55, 0.35), charredRoofMat);
+      p2.position.set(cfg.w * 0.3, cfg.h + 0.22, cfg.z < 0 ? cfg.d / 2 - 0.18 : -cfg.d / 2 + 0.18);
+      p2.rotation.z = 0.08;
+      bGroup.add(p1, p2);
 
-      // Glowing Neon Rooftop Sign facing inward toward the compound!
+      // Collapsed wooden/steel roof rafters sticking out of a caved-in roof crater
+      const crater = new THREE.Mesh(
+        new THREE.BoxGeometry(cfg.w * 0.48, 0.18, cfg.d * 0.48),
+        new THREE.MeshStandardMaterial({ color: 0x0b0e13, roughness: 0.98 })
+      );
+      crater.position.set(cfg.w * 0.1, cfg.h + 0.02, 0);
+      bGroup.add(crater);
+
+      for (let b = 0; b < 3; b++) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(cfg.w * 0.44, 0.14, 0.18), beamMat);
+        beam.position.set(cfg.w * 0.08, cfg.h + 0.18, -1.2 + b * 1.15);
+        beam.rotation.z = (b % 2 === 0 ? 1 : -1) * 0.22;
+        beam.rotation.y = (b - 1) * 0.12;
+        bGroup.add(beam);
+      }
+
+      // Fallen concrete rubble chunks scattered around the damaged corner
+      const frontZ = cfg.z < 0 ? cfg.d / 2 + 0.75 : -cfg.d / 2 - 0.75;
+      for (let r = 0; r < 5; r++) {
+        const chunk = new THREE.Mesh(rubbleGeo, rubbleMat);
+        chunk.position.set(
+          (r - 2) * 1.6 + (r % 2) * 0.4,
+          0.28,
+          frontZ + ((r % 3) - 1) * 0.55
+        );
+        chunk.scale.set(0.7 + (r % 3) * 0.45, 0.45 + (r % 2) * 0.35, 0.75 + (r % 2) * 0.4);
+        chunk.rotation.set(r * 0.7, r * 1.1, r * 0.4);
+        chunk.castShadow = true;
+        chunk.receiveShadow = true;
+        bGroup.add(chunk);
+      }
+
+      // Slightly crooked/damaged Neon Rooftop Sign facing inward toward the compound
       if (cfg.sign) {
         const signTex = this.createNeonSignTexture(cfg.sign.text, cfg.sign.color);
         const signMat = new THREE.MeshBasicMaterial({ map: signTex });
         this.windowMats.push(signMat);
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.45, 0.28), signMat);
-        sign.position.set(0, cfg.h + 0.9, cfg.z < 0 ? cfg.d / 2 - 0.3 : -cfg.d / 2 + 0.3);
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.25, 0.24), signMat);
+        sign.position.set(0, cfg.h + 0.78, cfg.z < 0 ? cfg.d / 2 - 0.25 : -cfg.d / 2 + 0.25);
+        sign.rotation.z = cfg.x < 0 ? -0.07 : 0.06; // slightly crooked from damage!
         if (cfg.z > 0) sign.rotation.y = Math.PI;
         bGroup.add(sign);
       }
