@@ -69,6 +69,18 @@ export class CityEnvironment {
   private searchlights: SearchlightRig[] = [];
   private barrelBeaconMats: THREE.MeshBasicMaterial[] = [];
   public explosiveBarrels: ExplosiveBarrel[] = [];
+  private readonly darkInkEdgeMat = new THREE.LineBasicMaterial({
+    color: 0x090d14,
+    transparent: true,
+    opacity: 0.45,
+  });
+  private sharedBannerMats?: THREE.MeshStandardMaterial[];
+  private sharedBannerGeo?: THREE.PlaneGeometry;
+  private sharedNewspaperMat?: THREE.MeshStandardMaterial;
+  private sharedNewspaperGeo?: THREE.PlaneGeometry;
+  private sharedOilPoolMat?: THREE.MeshBasicMaterial;
+  private sharedSandbagMatA?: THREE.MeshStandardMaterial;
+  private sharedSandbagMatB?: THREE.MeshStandardMaterial;
 
   constructor(scene: THREE.Scene, textures: ProceduralTextures) {
     this.textures = textures;
@@ -119,7 +131,17 @@ export class CityEnvironment {
     });
   }
 
-  private createBuildingWindowTexture(baseHex: string, accentHex: string): THREE.CanvasTexture {
+  private addDarkOutline(
+    mesh: THREE.Mesh,
+    edgeGeo?: THREE.EdgesGeometry
+  ): THREE.EdgesGeometry {
+    const geo = edgeGeo ?? new THREE.EdgesGeometry(mesh.geometry, 24);
+    const lines = new THREE.LineSegments(geo, this.darkInkEdgeMat);
+    mesh.add(lines);
+    return geo;
+  }
+
+  private createBuildingWindowTexture(baseHex: string): THREE.CanvasTexture {
     const w = 256;
     const h = 160;
     const canvas = document.createElement('canvas');
@@ -138,7 +160,7 @@ export class CityEnvironment {
       const g = ctx.createRadialGradient(x, y, 0, x, y, r);
       g.addColorStop(
         0,
-        Math.random() > 0.45 ? 'rgba(10, 12, 16, 0.55)' : 'rgba(90, 78, 66, 0.28)'
+        Math.random() > 0.45 ? 'rgba(10, 12, 16, 0.55)' : 'rgba(72, 78, 88, 0.26)'
       );
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
@@ -163,7 +185,8 @@ export class CityEnvironment {
       ctx.stroke();
     }
 
-    // Single-storey storefront windows (mix of dimly lit, shattered dark & boarded-up planks)
+    // Single-storey storefront windows: cool reflective daytime glass (#4c6682 / #2c3e54),
+    // shattered panes & crooked boarded planks (NO warm orange/tan in diffuse!)
     const cols = 4;
     for (let c = 0; c < cols; c++) {
       const wx = 16 + c * 60;
@@ -172,34 +195,77 @@ export class CityEnvironment {
       const winH = 66;
       const state = (c * 7 + baseHex.charCodeAt(1)) % 3;
 
-      // Dark interior or dim flickering interior light
-      ctx.fillStyle = state === 0 ? accentHex : '#090d14';
-      ctx.fillRect(wx, wy, winW, winH);
+      if (state === 0) {
+        // Cool sunlit sky-reflective daytime glass
+        const glassGrad = ctx.createLinearGradient(wx, wy, wx + winW, wy + winH);
+        glassGrad.addColorStop(0, '#4c6682');
+        glassGrad.addColorStop(0.52, '#2c3e54');
+        glassGrad.addColorStop(1, '#1a2738');
+        ctx.fillStyle = glassGrad;
+        ctx.fillRect(wx, wy, winW, winH);
 
-      // Jagged shattered glass shards inside broken windows
-      if (state !== 0) {
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+        // Diagonal daylight reflection glint across glass
+        ctx.fillStyle = 'rgba(186, 214, 240, 0.22)';
+        ctx.beginPath();
+        ctx.moveTo(wx + 4, wy + 2);
+        ctx.lineTo(wx + 20, wy + 2);
+        ctx.lineTo(wx + 8, wy + winH - 4);
+        ctx.lineTo(wx + 2, wy + winH - 4);
+        ctx.closePath();
+        ctx.fill();
+
+        // Thin window pane mullions
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(wx + winW / 2, wy);
+        ctx.lineTo(wx + winW / 2, wy + winH);
+        ctx.moveTo(wx, wy + winH * 0.45);
+        ctx.lineTo(wx + winW, wy + winH * 0.45);
+        ctx.stroke();
+      } else {
+        // Dark interior behind broken / boarded glass
+        ctx.fillStyle = '#0c131d';
+        ctx.fillRect(wx, wy, winW, winH);
+
+        // Cool reflective shattered glass shards inside broken windows
+        ctx.fillStyle = 'rgba(76, 102, 130, 0.55)';
         ctx.beginPath();
         ctx.moveTo(wx, wy);
-        ctx.lineTo(wx + 16, wy);
-        ctx.lineTo(wx + 6, wy + 24);
+        ctx.lineTo(wx + 18, wy);
+        ctx.lineTo(wx + 7, wy + 26);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(44, 62, 84, 0.48)';
+        ctx.beginPath();
+        ctx.moveTo(wx + winW, wy + winH);
+        ctx.lineTo(wx + winW - 14, wy + winH);
+        ctx.lineTo(wx + winW - 4, wy + winH - 22);
         ctx.closePath();
         ctx.fill();
       }
 
-      // Wooden barricade planks nailed crookedly across broken storefront windows
+      // Wooden barricade planks nailed crookedly across boarded storefront windows
       if (state === 2) {
         ctx.fillStyle = '#6b4423';
         ctx.save();
         ctx.translate(wx + winW / 2, wy + 22);
         ctx.rotate(-0.14);
         ctx.fillRect(-24, -5, 48, 10);
+        ctx.fillStyle = 'rgba(15, 18, 22, 0.65)';
+        ctx.fillRect(-19, -1, 3, 3);
+        ctx.fillRect(16, -1, 3, 3);
         ctx.restore();
 
+        ctx.fillStyle = '#5a381c';
         ctx.save();
         ctx.translate(wx + winW / 2, wy + 44);
         ctx.rotate(0.11);
         ctx.fillRect(-24, -5, 48, 10);
+        ctx.fillStyle = 'rgba(15, 18, 22, 0.65)';
+        ctx.fillRect(-17, -1, 3, 3);
+        ctx.fillRect(15, -1, 3, 3);
         ctx.restore();
       }
 
@@ -207,6 +273,337 @@ export class CityEnvironment {
       ctx.lineWidth = 3;
       ctx.strokeRect(wx, wy, winW, winH);
     }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createBuildingEmissiveTexture(
+    baseHex: string,
+    primaryLitHex: string,
+    secondaryLitHex = '#7dd3fc'
+  ): THREE.CanvasTexture {
+    const w = 256;
+    const h = 160;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+
+    // Pure black everywhere except lit night windows
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, w, h);
+
+    const cols = 4;
+    for (let c = 0; c < cols; c++) {
+      const wx = 16 + c * 60;
+      const wy = 46;
+      const winW = 40;
+      const winH = 66;
+      const state = (c * 7 + baseHex.charCodeAt(1)) % 3;
+
+      if (state === 0) {
+        const litColor = c === 3 ? secondaryLitHex : primaryLitHex;
+        const grad = ctx.createRadialGradient(
+          wx + winW * 0.5,
+          wy + winH * 0.45,
+          4,
+          wx + winW * 0.5,
+          wy + winH * 0.5,
+          winH * 0.7
+        );
+        grad.addColorStop(0, litColor);
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0.82)');
+        ctx.fillStyle = litColor;
+        ctx.fillRect(wx + 2, wy + 2, winW - 4, winH - 4);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+        ctx.fillRect(wx + 2, wy + 2, winW - 4, winH - 4);
+        ctx.fillStyle = grad;
+        ctx.fillRect(wx + 2, wy + 2, winW - 4, winH - 4);
+
+        // Keep dark mullion bars unlit at night for crisp pane realism
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(wx + winW / 2 - 1, wy, 2, winH);
+        ctx.fillRect(wx, wy + winH * 0.45 - 1, winW, 2);
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createVehiclePaintTexture(
+    baseHex: string,
+    stripeHex: string,
+    label?: string
+  ): THREE.CanvasTexture {
+    const w = 256;
+    const h = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle upper sun-fade & lower road grime gradient
+    const shade = ctx.createLinearGradient(0, 0, 0, h);
+    shade.addColorStop(0, 'rgba(255, 255, 255, 0.12)');
+    shade.addColorStop(0.45, 'rgba(0, 0, 0, 0)');
+    shade.addColorStop(0.8, 'rgba(18, 16, 14, 0.25)');
+    shade.addColorStop(1, 'rgba(12, 10, 9, 0.55)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, w, h);
+
+    // Rescue / racing / taxi stripe across mid-beltline
+    if (label === 'TAXI') {
+      const sq = 10;
+      const y = 60;
+      for (let x = 0; x < w; x += sq) {
+        ctx.fillStyle = (x / sq) % 2 === 0 ? '#111827' : '#fef08a';
+        ctx.fillRect(x, y, sq, 8);
+        ctx.fillStyle = (x / sq) % 2 === 0 ? '#fef08a' : '#111827';
+        ctx.fillRect(x, y + 8, sq, 8);
+      }
+    } else {
+      ctx.fillStyle = stripeHex;
+      ctx.fillRect(0, 58, w, 14);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.fillRect(0, 58, w, 3);
+    }
+
+    // Panel seams & door outlines
+    ctx.strokeStyle = 'rgba(9, 13, 20, 0.72)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(2, 2, w - 4, h - 4);
+    for (const px of [58, 128, 198]) {
+      ctx.beginPath();
+      ctx.moveTo(px, 14);
+      ctx.lineTo(px, h - 10);
+      ctx.stroke();
+    }
+    // Door handles
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(102, 50, 14, 5);
+    ctx.fillRect(172, 50, 14, 5);
+
+    // Rust streaks & gritty scratches
+    for (let i = 0; i < 24; i++) {
+      const rx = (i * 37) % w;
+      const ry = 76 + ((i * 19) % 42);
+      const rw = 8 + (i % 5) * 6;
+      const rh = 4 + (i % 3) * 6;
+      const rg = ctx.createRadialGradient(rx, ry, 1, rx, ry, rw);
+      rg.addColorStop(0, 'rgba(112, 52, 22, 0.48)');
+      rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(rx - rw, ry - rh, rw * 2, rh * 2);
+    }
+
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
+    ctx.lineWidth = 1.2;
+    for (let s = 0; s < 6; s++) {
+      const sx = 24 + s * 38;
+      const sy = 34 + (s % 3) * 24;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + 18, sy + (s % 2 === 0 ? 3 : -2));
+      ctx.stroke();
+    }
+
+    // Stenciled fleet/rescue decal
+    if (label) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+      ctx.fillRect(88, 28, 80, 24);
+      ctx.strokeStyle = stripeHex;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(88, 28, 80, 24);
+      ctx.fillStyle = label === 'TAXI' ? '#facc15' : '#f8fafc';
+      ctx.font = 'bold 16px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 128, 41);
+      ctx.restore();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createSandbagTexture(oilStained = false): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = oilStained ? '#695c48' : '#7e7059';
+    ctx.fillRect(0, 0, size, size);
+
+    // Burlap weave lines
+    ctx.strokeStyle = 'rgba(30, 24, 16, 0.22)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < size; i += 6) {
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(size, i);
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, size);
+      ctx.stroke();
+    }
+
+    // Heavy oil / soot stain blotches
+    const stains = oilStained ? 10 : 4;
+    for (let i = 0; i < stains; i++) {
+      const ox = ((i * 43 + 19) % 100) + 14;
+      const oy = ((i * 29 + 23) % 90) + 18;
+      const r = 16 + (i % 4) * 9;
+      const g = ctx.createRadialGradient(ox, oy, 2, ox, oy, r);
+      g.addColorStop(0, oilStained ? 'rgba(10, 12, 16, 0.78)' : 'rgba(20, 18, 14, 0.42)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createOilStainDecalTexture(): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    for (let i = 0; i < 6; i++) {
+      const ox = size / 2 + (i - 2.5) * 10;
+      const oy = size / 2 + ((i % 3) - 1) * 9;
+      const r = 24 + (i % 3) * 12;
+      const g = ctx.createRadialGradient(ox, oy, 2, ox, oy, r);
+      g.addColorStop(0, 'rgba(8, 10, 14, 0.85)');
+      g.addColorStop(0.55, 'rgba(22, 20, 18, 0.5)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createBannerTexture(
+    text: string,
+    bgHex: string,
+    fgHex: string,
+    accentHex: string
+  ): THREE.CanvasTexture {
+    const w = 256;
+    const h = 96;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Tattered / frayed banner silhouette
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(6, 10);
+    ctx.lineTo(w - 10, 6);
+    ctx.lineTo(w - 4, 34);
+    ctx.lineTo(w - 18, 48);
+    ctx.lineTo(w - 6, 84);
+    ctx.lineTo(w * 0.65, 88);
+    ctx.lineTo(w * 0.58, 76);
+    ctx.lineTo(w * 0.48, 90);
+    ctx.lineTo(12, 86);
+    ctx.lineTo(4, 52);
+    ctx.lineTo(14, 38);
+    ctx.closePath();
+    ctx.clip();
+
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(10, 12, w - 22, h - 26);
+
+    ctx.fillStyle = fgHex;
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, w / 2, h / 2 + 2);
+
+    // Dirt, grime & tire tread streaks across fallen banner
+    for (let i = 0; i < 8; i++) {
+      const gx = 20 + i * 30;
+      const gy = (i % 2) * 45 + 22;
+      const g = ctx.createRadialGradient(gx, gy, 2, gx, gy, 24);
+      g.addColorStop(0, 'rgba(15, 14, 12, 0.55)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 24, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createNewspaperTexture(): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#d4cfc2';
+    ctx.fillRect(0, 0, size, size);
+
+    // Headline bar
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(10, 12, 108, 18);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 11px serif';
+    ctx.fillText('CITY EVACUATION', 14, 24);
+
+    // Newsprint text columns & photo box
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(10, 36, 48, 36);
+    ctx.fillStyle = '#64748b';
+    for (let row = 0; row < 10; row++) {
+      const y = 38 + row * 8;
+      if (row < 5) {
+        ctx.fillRect(64, y, 52, 3);
+      } else {
+        ctx.fillRect(10, y, 50, 3);
+        ctx.fillRect(64, y, 52, 3);
+      }
+    }
+
+    // Coffee / mud smudge
+    const g = ctx.createRadialGradient(84, 88, 2, 84, 88, 24);
+    g.addColorStop(0, 'rgba(42, 32, 22, 0.45)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(84, 88, 24, 0, Math.PI * 2);
+    ctx.fill();
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -289,10 +686,24 @@ export class CityEnvironment {
       opacity: 0.76,
     });
     const barrierGeo = new THREE.BoxGeometry(2.1, 0.85, 0.65);
+    const barrierEdgeGeo = new THREE.EdgesGeometry(barrierGeo, 24);
     const sandbagGeo = new THREE.CapsuleGeometry(0.16, 0.38, 4, 6);
     sandbagGeo.rotateZ(Math.PI / 2);
-    const sandbagMatA = new THREE.MeshStandardMaterial({ color: 0x7c6f58, roughness: 0.94 });
-    const sandbagMatB = new THREE.MeshStandardMaterial({ color: 0x675b46, roughness: 0.96 });
+    this.sharedSandbagMatA ??= new THREE.MeshStandardMaterial({
+      map: this.createSandbagTexture(false),
+      roughness: 0.94,
+    });
+    this.sharedSandbagMatB ??= new THREE.MeshStandardMaterial({
+      map: this.createSandbagTexture(true),
+      roughness: 0.95,
+    });
+    this.sharedOilPoolMat ??= new THREE.MeshBasicMaterial({
+      map: this.createOilStainDecalTexture(),
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const oilPoolGeo = new THREE.PlaneGeometry(2.8, 2.2);
 
     const fencePostGeo = new THREE.CylinderGeometry(0.04, 0.05, 1.35, 6);
     const wireStrandGeo = new THREE.CylinderGeometry(0.012, 0.012, 3.0, 4);
@@ -304,14 +715,24 @@ export class CityEnvironment {
       metalness: 0.72,
     });
 
-    const addSandbagBarricade = (parent: THREE.Group, x: number, z: number, rotY: number) => {
+    const addSandbagBarricade = (
+      parent: THREE.Group,
+      x: number,
+      z: number,
+      rotY: number,
+      oilStained = false
+    ) => {
       const sbGroup = new THREE.Group();
       sbGroup.position.set(x, 0, z);
       sbGroup.rotation.y = rotY;
       for (let row = 0; row < 3; row++) {
         const cols = 4 - (row === 2 ? 1 : 0);
         for (let col = 0; col < cols; col++) {
-          const bag = new THREE.Mesh(sandbagGeo, (row + col) % 2 === 0 ? sandbagMatA : sandbagMatB);
+          const useOil = oilStained ? (row === 0 || (row + col) % 2 === 1) : (row + col) % 2 === 0;
+          const bag = new THREE.Mesh(
+            sandbagGeo,
+            useOil ? this.sharedSandbagMatB! : this.sharedSandbagMatA!
+          );
           bag.position.set(
             (col - (cols - 1) / 2) * 0.62 + (row % 2) * 0.14,
             0.16 + row * 0.25,
@@ -322,6 +743,12 @@ export class CityEnvironment {
           bag.receiveShadow = true;
           sbGroup.add(bag);
         }
+      }
+      if (oilStained) {
+        const oilPool = new THREE.Mesh(oilPoolGeo, this.sharedOilPoolMat!);
+        oilPool.rotation.x = -Math.PI / 2;
+        oilPool.position.set(0, 0.039, 0.2);
+        sbGroup.add(oilPool);
       }
       parent.add(sbGroup);
     };
@@ -422,12 +849,15 @@ export class CityEnvironment {
         barrier.rotation.y = bx < 0 ? 0.34 : -0.22;
         barrier.castShadow = true;
         barrier.receiveShadow = true;
+        this.addDarkOutline(barrier, barrierEdgeGeo);
         roadGroup.add(barrier);
       }
 
-      // Sandbag Barricades & Barbed-Wire Fence Segments flanking the street approaches
-      addSandbagBarricade(roadGroup, -4.15, 18.0, 0.28);
-      addSandbagBarricade(roadGroup, 4.15, 18.0, -0.28);
+      // Oil-stained sandbag choke walls & Barbed-Wire Fence Segments flanking the crosswalks
+      addSandbagBarricade(roadGroup, -4.15, 18.0, 0.28, true);
+      addSandbagBarricade(roadGroup, 4.15, 18.0, -0.28, true);
+      addSandbagBarricade(roadGroup, -3.25, 16.4, 0.46, true);
+      addSandbagBarricade(roadGroup, 3.25, 16.4, -0.46, true);
       addBarbedWireFence(roadGroup, -6.5, 16.9, 0.18);
       addBarbedWireFence(roadGroup, 6.5, 16.9, -0.18);
       addBarbedWireFence(roadGroup, -5.6, 23.4, -0.22);
@@ -516,7 +946,7 @@ export class CityEnvironment {
     crate2.castShadow = true;
     roadGroup.add(crate2);
 
-    // Parade / evacuation debris (scattered paper flyers, cardboard scraps & cinderblocks)
+    // Parade / evacuation debris (scattered paper flyers, weathered newspapers, tattered banners & confetti/streamers)
     const scrapGeo = new THREE.PlaneGeometry(0.32, 0.22);
     const paperColors = [0xe2e8f0, 0xfef08a, 0xfca5a5, 0xa8a29e];
     for (let s = 0; s < 10; s++) {
@@ -536,6 +966,150 @@ export class CityEnvironment {
       scrap.scale.set(0.75 + (s % 3) * 0.25, 0.7 + ((s + 1) % 2) * 0.3, 1);
       roadGroup.add(scrap);
     }
+
+    // Folded/crumpled Newspaper debris along curbs & crosswalk edges
+    if (!this.sharedNewspaperMat) {
+      this.sharedNewspaperMat = new THREE.MeshStandardMaterial({
+        map: this.createNewspaperTexture(),
+        roughness: 0.94,
+        side: THREE.DoubleSide,
+      });
+      const npGeo = new THREE.PlaneGeometry(0.44, 0.56, 3, 2);
+      const posAttr = npGeo.attributes.position;
+      for (let vi = 0; vi < posAttr.count; vi++) {
+        const vx = posAttr.getX(vi);
+        const vy = posAttr.getY(vi);
+        // Subtle corner curl & center fold
+        const curl = Math.abs(vx) * 0.08 + Math.max(0, vy) * 0.04;
+        posAttr.setZ(vi, curl);
+      }
+      npGeo.computeVertexNormals();
+      this.sharedNewspaperGeo = npGeo;
+    }
+    const newsSpots: [number, number, number][] = [
+      [-3.7, 17.1, 0.4],
+      [3.4, 22.4, -0.8],
+      [-2.1, 24.9, 1.3],
+      [4.5, 19.2, -0.25],
+      [-4.6, 26.8, 0.9],
+      [1.8, 27.6, -1.1],
+    ];
+    newsSpots.forEach(([nx, nz, nrot], nIdx) => {
+      const sheet = new THREE.Mesh(this.sharedNewspaperGeo!, this.sharedNewspaperMat!);
+      sheet.rotation.x = -Math.PI / 2;
+      sheet.rotation.z = nrot + avenueIdx * 0.7;
+      sheet.position.set(nx, Math.abs(nx) > 3.8 ? 0.188 : 0.043 + (nIdx % 2) * 0.003, nz);
+      sheet.receiveShadow = true;
+      roadGroup.add(sheet);
+    });
+
+    // Tattered fallen parade street banners ("SURVIVE", "PARADE", "STAY BACK") draped across avenue curbs
+    if (!this.sharedBannerMats) {
+      this.sharedBannerMats = [
+        new THREE.MeshStandardMaterial({
+          map: this.createBannerTexture('SURVIVE', '#991b1b', '#fef08a', '#facc15'),
+          transparent: true,
+          alphaTest: 0.35,
+          roughness: 0.9,
+          side: THREE.DoubleSide,
+        }),
+        new THREE.MeshStandardMaterial({
+          map: this.createBannerTexture('PARADE', '#1d4ed8', '#f8fafc', '#fbbf24'),
+          transparent: true,
+          alphaTest: 0.35,
+          roughness: 0.9,
+          side: THREE.DoubleSide,
+        }),
+        new THREE.MeshStandardMaterial({
+          map: this.createBannerTexture('STAY BACK', '#ca8a04', '#0f172a', '#18181b'),
+          transparent: true,
+          alphaTest: 0.35,
+          roughness: 0.9,
+          side: THREE.DoubleSide,
+        }),
+      ];
+      const bGeo = new THREE.PlaneGeometry(2.9, 0.92, 10, 4);
+      const bPos = bGeo.attributes.position;
+      for (let vi = 0; vi < bPos.count; vi++) {
+        const vx = bPos.getX(vi);
+        const vy = bPos.getY(vi);
+        // Crinkled fabric ripples & slight curb drape
+        const ripple = Math.sin(vx * 3.1 + vy * 2.2) * 0.06 + Math.cos(vx * 5.2) * 0.03;
+        const drape = vx < -0.5 ? 0.14 : 0;
+        bPos.setZ(vi, ripple + drape);
+      }
+      bGeo.computeVertexNormals();
+      this.sharedBannerGeo = bGeo;
+    }
+
+    const bannerSpecs: [number, number, number, number][] = [
+      [-3.9, 22.8, 0.42, 0],
+      [3.85, 25.2, -0.55, 1],
+    ];
+    bannerSpecs.forEach(([bx, bz, brot, offsetIdx]) => {
+      const mat = this.sharedBannerMats![(avenueIdx + offsetIdx) % this.sharedBannerMats!.length];
+      const banner = new THREE.Mesh(this.sharedBannerGeo!, mat);
+      banner.rotation.x = -Math.PI / 2 + 0.06;
+      banner.rotation.z = brot;
+      banner.position.set(bx, 0.14, bz);
+      banner.receiveShadow = true;
+      roadGroup.add(banner);
+    });
+
+    // Scattered colorful parade confetti & curled streamers (InstancedMesh for 60fps performance)
+    const confettiCount = 42;
+    const confettiGeo = new THREE.PlaneGeometry(0.11, 0.07);
+    const confettiMat = new THREE.MeshStandardMaterial({
+      roughness: 0.78,
+      side: THREE.DoubleSide,
+    });
+    const confettiInst = new THREE.InstancedMesh(confettiGeo, confettiMat, confettiCount);
+    const confettiPalette = [
+      new THREE.Color(0xef4444),
+      new THREE.Color(0xfacc15),
+      new THREE.Color(0x38bdf8),
+      new THREE.Color(0xec4899),
+      new THREE.Color(0x34d399),
+    ];
+    const dummy = new THREE.Object3D();
+    for (let c = 0; c < confettiCount; c++) {
+      const cx = Math.sin(c * 4.7 + avenueIdx * 1.9) * 4.5;
+      const cz = 15.6 + ((c * 1.37 + avenueIdx * 0.9) % 14.5);
+      const cy = Math.abs(cx) > 3.85 ? 0.186 + (c % 3) * 0.002 : 0.042 + (c % 3) * 0.002;
+      dummy.position.set(cx, cy, cz);
+      dummy.rotation.set(-Math.PI / 2 + ((c % 3) - 1) * 0.12, (c * 0.6) % 0.3, c * 1.4);
+      dummy.scale.setScalar(0.8 + (c % 4) * 0.2);
+      dummy.updateMatrix();
+      confettiInst.setMatrixAt(c, dummy.matrix);
+      confettiInst.setColorAt(c, confettiPalette[(c + avenueIdx) % confettiPalette.length]);
+    }
+    confettiInst.instanceMatrix.needsUpdate = true;
+    if (confettiInst.instanceColor) confettiInst.instanceColor.needsUpdate = true;
+    roadGroup.add(confettiInst);
+
+    const streamerCount = 14;
+    const streamerGeo = new THREE.PlaneGeometry(0.46, 0.055, 5, 1);
+    const sPos = streamerGeo.attributes.position;
+    for (let vi = 0; vi < sPos.count; vi++) {
+      const vx = sPos.getX(vi);
+      sPos.setZ(vi, Math.sin(vx * 11) * 0.04);
+    }
+    streamerGeo.computeVertexNormals();
+    const streamerInst = new THREE.InstancedMesh(streamerGeo, confettiMat, streamerCount);
+    for (let st = 0; st < streamerCount; st++) {
+      const sx = Math.cos(st * 3.1 + avenueIdx) * 4.3;
+      const sz = 16.0 + ((st * 2.1 + avenueIdx) % 13.0);
+      const sy = Math.abs(sx) > 3.85 ? 0.192 : 0.048;
+      dummy.position.set(sx, sy, sz);
+      dummy.rotation.set(-Math.PI / 2, 0.1, st * 0.9 + avenueIdx);
+      dummy.scale.set(0.85 + (st % 3) * 0.25, 1, 1);
+      dummy.updateMatrix();
+      streamerInst.setMatrixAt(st, dummy.matrix);
+      streamerInst.setColorAt(st, confettiPalette[(st * 2 + avenueIdx) % confettiPalette.length]);
+    }
+    streamerInst.instanceMatrix.needsUpdate = true;
+    if (streamerInst.instanceColor) streamerInst.instanceColor.needsUpdate = true;
+    roadGroup.add(streamerInst);
   }
 
   private buildCityStreetlights(): void {
@@ -977,9 +1551,13 @@ export class CityEnvironment {
   private buildCityBlocks(): void {
     // Low-profile 1-storey damaged post-apocalyptic storefronts & ruins (3.0m–4.2m tall)
     // so they frame the city streets authentically WITHOUT ever blocking the camera view!
-    const warmTex = this.createBuildingWindowTexture('#323944', '#d9a83e');
-    const cyanTex = this.createBuildingWindowTexture('#28313d', '#5ba4cf');
-    const brickTex = this.createBuildingWindowTexture('#46312d', '#d98a36');
+    const slateWallTex = this.createBuildingWindowTexture('#323944');
+    const coolWallTex = this.createBuildingWindowTexture('#28313d');
+    const brickWallTex = this.createBuildingWindowTexture('#46312d');
+
+    const slateNightTex = this.createBuildingEmissiveTexture('#323944', '#ffd166', '#7dd3fc');
+    const coolNightTex = this.createBuildingEmissiveTexture('#28313d', '#7dd3fc', '#ffd166');
+    const brickNightTex = this.createBuildingEmissiveTexture('#46312d', '#ffd166', '#7dd3fc');
 
     const charredRoofMat = new THREE.MeshStandardMaterial({
       map: this.textures.concrete,
@@ -1006,27 +1584,28 @@ export class CityEnvironment {
       h: number;
       d: number;
       tex: THREE.CanvasTexture;
+      nightTex: THREE.CanvasTexture;
       sign?: { text: string; color: string };
     }[] = [
       // North-West Quadrant (Damaged 1-Storey Hardware Store & Garage Ruin)
-      { x: -24, z: -23, w: 12, h: 3.8, d: 8.5, tex: warmTex, sign: { text: 'HARDWARE', color: '#facc15' } },
-      { x: -37, z: -24, w: 9.5, h: 3.3, d: 9.5, tex: cyanTex },
-      { x: -25, z: -36, w: 11.5, h: 3.6, d: 8.5, tex: brickTex },
+      { x: -24, z: -23, w: 12, h: 3.8, d: 8.5, tex: slateWallTex, nightTex: slateNightTex, sign: { text: 'HARDWARE', color: '#facc15' } },
+      { x: -37, z: -24, w: 9.5, h: 3.3, d: 9.5, tex: coolWallTex, nightTex: coolNightTex },
+      { x: -25, z: -36, w: 11.5, h: 3.6, d: 8.5, tex: brickWallTex, nightTex: brickNightTex },
 
       // North-East Quadrant (Damaged 1-Storey 24H Diner & Strip Mall)
-      { x: 24, z: -23, w: 11, h: 3.5, d: 8.5, tex: brickTex, sign: { text: '24H DINER', color: '#fb7185' } },
-      { x: 37, z: -24, w: 10, h: 4.1, d: 9.5, tex: warmTex },
-      { x: 25, z: -37, w: 11, h: 3.4, d: 8.5, tex: cyanTex },
+      { x: 24, z: -23, w: 11, h: 3.5, d: 8.5, tex: brickWallTex, nightTex: brickNightTex, sign: { text: '24H DINER', color: '#fb7185' } },
+      { x: 37, z: -24, w: 10, h: 4.1, d: 9.5, tex: slateWallTex, nightTex: slateNightTex },
+      { x: 25, z: -37, w: 11, h: 3.4, d: 8.5, tex: coolWallTex, nightTex: coolNightTex },
 
       // South-West Quadrant (Damaged 1-Storey Zom-Mart & Auto Shop)
-      { x: -24, z: 24, w: 11.5, h: 3.7, d: 8.5, tex: cyanTex, sign: { text: 'ZOM-MART', color: '#38bdf8' } },
-      { x: -38, z: 25, w: 9.5, h: 3.2, d: 9.0, tex: warmTex },
-      { x: -24, z: 37, w: 11, h: 3.5, d: 8.5, tex: brickTex },
+      { x: -24, z: 24, w: 11.5, h: 3.7, d: 8.5, tex: coolWallTex, nightTex: coolNightTex, sign: { text: 'ZOM-MART', color: '#38bdf8' } },
+      { x: -38, z: 25, w: 9.5, h: 3.2, d: 9.0, tex: slateWallTex, nightTex: slateNightTex },
+      { x: -24, z: 37, w: 11, h: 3.5, d: 8.5, tex: brickWallTex, nightTex: brickNightTex },
 
       // South-East Quadrant (Damaged 1-Storey Power Substation & Warehouse)
-      { x: 25, z: 24, w: 11.5, h: 3.9, d: 8.5, tex: warmTex, sign: { text: 'POWER CO', color: '#34d399' } },
-      { x: 38, z: 25, w: 10, h: 3.4, d: 9.0, tex: brickTex },
-      { x: 25, z: 38, w: 10.5, h: 3.3, d: 8.5, tex: cyanTex },
+      { x: 25, z: 24, w: 11.5, h: 3.9, d: 8.5, tex: slateWallTex, nightTex: slateNightTex, sign: { text: 'POWER CO', color: '#34d399' } },
+      { x: 38, z: 25, w: 10, h: 3.4, d: 9.0, tex: brickWallTex, nightTex: brickNightTex },
+      { x: 25, z: 38, w: 10.5, h: 3.3, d: 8.5, tex: coolWallTex, nightTex: coolNightTex },
     ];
 
     const rubbleGeo = new THREE.DodecahedronGeometry(0.65, 0);
@@ -1049,8 +1628,8 @@ export class CityEnvironment {
         bumpScale: 0.04,
         roughness: 0.85,
         metalness: 0.08,
-        emissiveMap: cfg.tex,
-        emissive: new THREE.Color(0xffe6a3),
+        emissiveMap: cfg.nightTex,
+        emissive: new THREE.Color(0xffdfa0),
         emissiveIntensity: 0.0,
       });
       this.buildingWallMats.push(wallMat);
@@ -1063,15 +1642,18 @@ export class CityEnvironment {
       body.position.y = cfg.h / 2;
       body.castShadow = true;
       body.receiveShadow = true;
+      this.addDarkOutline(body);
       bGroup.add(body);
 
       // Broken / jagged parapet wall fragments along roofline (shows blast damage)
       const p1 = new THREE.Mesh(new THREE.BoxGeometry(cfg.w * 0.42, 0.72, 0.35), charredRoofMat);
       p1.position.set(-cfg.w * 0.24, cfg.h + 0.3, cfg.z < 0 ? cfg.d / 2 - 0.18 : -cfg.d / 2 + 0.18);
       p1.rotation.z = -0.06;
+      this.addDarkOutline(p1);
       const p2 = new THREE.Mesh(new THREE.BoxGeometry(cfg.w * 0.28, 0.55, 0.35), charredRoofMat);
       p2.position.set(cfg.w * 0.3, cfg.h + 0.22, cfg.z < 0 ? cfg.d / 2 - 0.18 : -cfg.d / 2 + 0.18);
       p2.rotation.z = 0.08;
+      this.addDarkOutline(p2);
       bGroup.add(p1, p2);
 
       // Collapsed wooden/steel roof rafters sticking out of a caved-in roof crater
@@ -1142,6 +1724,7 @@ export class CityEnvironment {
         canopy.position.set(0, 0, frontDir * 0.72);
         canopy.castShadow = true;
         canopy.receiveShadow = true;
+        this.addDarkOutline(canopy);
         awningPivot.add(canopy);
 
         const valance = new THREE.Mesh(new THREE.BoxGeometry(awningW, 0.22, 0.05), awningMat);
@@ -1297,10 +1880,10 @@ export class CityEnvironment {
     });
 
     // 2. Realistic Multi-Part Abandoned Vehicles (2 Burning Wrecks near perimeter corners + 2 abandoned sedans)
-    this.spawnVehicle(16.8, -10.8, 0.35, 0x4b5563, 'rv', true);
-    this.spawnVehicle(-17.5, 11.5, -0.45, 0x7a1c1c, 'truck', true);
-    this.spawnVehicle(-11.2, -26.0, 0.18, 0x2b4566, 'sedan', false);
-    this.spawnVehicle(11.4, 27.5, -0.22, 0xb5891b, 'sedan', false);
+    this.spawnVehicle(16.8, -10.8, 0.35, '#5a6573', 'rv', true, '#d97706', 'UNIT 7');
+    this.spawnVehicle(-17.5, 11.5, -0.45, '#8c1d1d', 'truck', true, '#facc15', 'FD-04');
+    this.spawnVehicle(-11.2, -26.0, 0.18, '#2b4566', 'sedan', false, '#cbd5e1', 'PD-09');
+    this.spawnVehicle(11.4, 27.5, -0.22, '#ca8a04', 'sedan', false, '#18181b', 'TAXI');
 
     // 3. Rusted Oil & Burning Fire Barrels near the street barricades
     const barrelGeo = new THREE.CylinderGeometry(0.36, 0.38, 1.02, 12);
@@ -1500,9 +2083,11 @@ export class CityEnvironment {
     x: number,
     z: number,
     rotY: number,
-    colorHex: number,
+    baseHex: string,
     style: 'sedan' | 'truck' | 'rv',
-    isBurning = false
+    isBurning = false,
+    stripeHex = '#cbd5e1',
+    label?: string
   ): void {
     const car = new THREE.Group();
     car.position.set(x, 0, z);
@@ -1514,10 +2099,12 @@ export class CityEnvironment {
     const w = style === 'sedan' ? 1.88 : 2.25;
     const h = style === 'sedan' ? 1.38 : 2.25;
 
+    const paintTex = this.createVehiclePaintTexture(baseHex, stripeHex, label);
     const bodyMat = new THREE.MeshStandardMaterial({
-      color: colorHex,
-      roughness: 0.52,
-      metalness: 0.42,
+      map: paintTex,
+      color: 0xffffff,
+      roughness: 0.56,
+      metalness: 0.34,
     });
     const darkMetalMat = new THREE.MeshStandardMaterial({
       color: 0x1e242d,
@@ -1542,6 +2129,7 @@ export class CityEnvironment {
     chassis.position.y = lowerH / 2 + 0.34;
     chassis.castShadow = true;
     chassis.receiveShadow = true;
+    this.addDarkOutline(chassis);
     car.add(chassis);
 
     // Front & Rear Metal Bumpers + Radiator Grille
@@ -1561,11 +2149,13 @@ export class CityEnvironment {
       const hood = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.14, len * 0.3), bodyMat);
       hood.position.set(0, lowerH + 0.34, len * 0.3);
       hood.rotation.x = 0.09;
+      this.addDarkOutline(hood);
       car.add(hood);
 
       const cabin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.84, 0.54, len * 0.44), bodyMat);
       cabin.position.set(0, lowerH + 0.58, -0.15);
       cabin.castShadow = true;
+      this.addDarkOutline(cabin);
       car.add(cabin);
 
       // Sloped front & rear dark reflective windshields
@@ -1596,6 +2186,7 @@ export class CityEnvironment {
       const upperBody = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, h * 0.62, len * 0.86), bodyMat);
       upperBody.position.set(0, lowerH + h * 0.31 + 0.2, -len * 0.05);
       upperBody.castShadow = true;
+      this.addDarkOutline(upperBody);
       car.add(upperBody);
 
       const frontWs = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 0.62, 0.1), glassMat);
@@ -1612,6 +2203,7 @@ export class CityEnvironment {
       const cab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.95, len * 0.34), bodyMat);
       cab.position.set(0, lowerH + 0.72, len * 0.18);
       cab.castShadow = true;
+      this.addDarkOutline(cab);
       car.add(cab);
 
       const cabWs = new THREE.Mesh(new THREE.BoxGeometry(w * 0.84, 0.52, 0.1), glassMat);
@@ -1622,6 +2214,7 @@ export class CityEnvironment {
       const rearDeck = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.72, len * 0.52), bodyMat);
       rearDeck.position.set(0, lowerH + 0.55, -len * 0.24);
       rearDeck.castShadow = true;
+      this.addDarkOutline(rearDeck);
       car.add(rearDeck);
 
       // Roof Red/Amber Emergency Lightbar
@@ -1676,9 +2269,9 @@ export class CityEnvironment {
   public update(sunFactor: number, isBlackout: boolean, dt = 0.016): void {
     const nowSec = performance.now() * 0.001;
 
-    // Building windows: OFF in Day Prep (sunFactor > 0.55), warm lit at night (0.38)
+    // Building windows: OFF in Day Prep (sunFactor > 0.55), warm lit at night (0.78)
     const windowNightT = sunFactor > 0.55 ? 0.0 : THREE.MathUtils.clamp((0.55 - sunFactor) / 0.43, 0, 1);
-    const windowEmissive = isBlackout ? windowNightT * 0.06 : windowNightT * 0.38;
+    const windowEmissive = isBlackout ? windowNightT * 0.08 : windowNightT * 0.78;
     for (const wm of this.buildingWallMats) {
       wm.emissiveIntensity = windowEmissive;
     }

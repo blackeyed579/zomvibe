@@ -34,6 +34,11 @@ export class BaseCompound {
 
   private shieldRingGeo = new THREE.RingGeometry(0.94, 1.0, 48);
   private shieldWallGeo = new THREE.CylinderGeometry(1, 1, 2.1, 48, 1, true);
+  private readonly darkInkEdgeMat = new THREE.LineBasicMaterial({
+    color: 0x090d14,
+    transparent: true,
+    opacity: 0.45,
+  });
 
   private bunkerRingMat!: THREE.MeshBasicMaterial;
   private radarDish!: THREE.Object3D;
@@ -81,7 +86,7 @@ export class BaseCompound {
     const slabGeo = new THREE.CylinderGeometry(13.5, 13.95, 0.28, 16);
     const slabMat = new THREE.MeshStandardMaterial({
       map: this.textures.concrete,
-      color: 0xa2b0c2,
+      color: 0xb4c0d0,
       roughness: 0.84,
       metalness: 0.14,
     });
@@ -432,6 +437,16 @@ export class BaseCompound {
     }
   }
 
+  private addDarkOutline(
+    mesh: THREE.Mesh,
+    edgeGeo?: THREE.EdgesGeometry
+  ): THREE.EdgesGeometry {
+    const geo = edgeGeo ?? new THREE.EdgesGeometry(mesh.geometry, 24);
+    const lines = new THREE.LineSegments(geo, this.darkInkEdgeMat);
+    mesh.add(lines);
+    return geo;
+  }
+
   private buildCentralBunker(): void {
     const bunkerGroup = new THREE.Group();
 
@@ -453,16 +468,19 @@ export class BaseCompound {
     lower.position.y = 1.025;
     lower.castShadow = true;
     lower.receiveShadow = true;
+    this.addDarkOutline(lower);
     bunkerGroup.add(lower);
 
     // 4 Heavy Diagonal Blast Buttresses
     const buttressGeo = new THREE.BoxGeometry(0.95, 2.25, 1.45);
+    const buttressEdgeGeo = new THREE.EdgesGeometry(buttressGeo, 24);
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2 + Math.PI / 4;
       const b = new THREE.Mesh(buttressGeo, darkArmorMat);
       b.position.set(Math.cos(a) * 3.32, 1.12, Math.sin(a) * 3.32);
       b.rotation.y = -a;
       b.castShadow = true;
+      this.addDarkOutline(b, buttressEdgeGeo);
       bunkerGroup.add(b);
     }
 
@@ -471,6 +489,7 @@ export class BaseCompound {
     const mid = new THREE.Mesh(midGeo, darkArmorMat);
     mid.position.y = 2.7;
     mid.castShadow = true;
+    this.addDarkOutline(mid);
     bunkerGroup.add(mid);
 
     // Tactical Industrial Indicator Visor Ring (emerald/amber LED)
@@ -486,6 +505,7 @@ export class BaseCompound {
     const cap = new THREE.Mesh(capGeo, armorMat);
     cap.position.y = 3.68;
     cap.castShadow = true;
+    this.addDarkOutline(cap);
     bunkerGroup.add(cap);
 
     // Rotating Dual-Panel Radar Array

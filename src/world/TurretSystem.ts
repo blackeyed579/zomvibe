@@ -39,6 +39,9 @@ export class TurretSystem {
   private tmpRight = new THREE.Vector3();
   private tmpEjectPos = new THREE.Vector3();
   private tmpAimDir = new THREE.Vector3();
+  private tmpAimPoint = new THREE.Vector3();
+  private tmpStartPos = new THREE.Vector3();
+  private tmpSmokePos = new THREE.Vector3();
 
   // Matches the 8 Perimeter Wall Bastions at r = 13.5m
   public readonly turretRadius = 13.5;
@@ -216,7 +219,7 @@ export class TurretSystem {
       }
 
       const muzzlePoint = new THREE.Object3D();
-      muzzlePoint.position.set(0, 0.02, 2.05);
+      muzzlePoint.position.set(0, 0.02, state.rifleTier >= 3 ? 2.15 : 2.05);
       head.add(muzzlePoint);
 
       // AI Laser Rangefinder Sight
@@ -290,7 +293,7 @@ export class TurretSystem {
     const mat = new THREE.LineBasicMaterial({ color });
     const line = new THREE.Line(geo, mat);
     this.sceneManager.scene.add(line);
-    this.tracers.push({ line, life: 0.065 });
+    this.tracers.push({ line, life: 0.155 });
   }
 
   public update(dt: number, state: GameState): number {
@@ -299,7 +302,10 @@ export class TurretSystem {
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       this.tracers[i].life -= dt;
       if (this.tracers[i].life <= 0) {
-        this.sceneManager.scene.remove(this.tracers[i].line);
+        const tr = this.tracers[i];
+        this.sceneManager.scene.remove(tr.line);
+        tr.line.geometry.dispose();
+        (tr.line.material as THREE.Material).dispose();
         this.tracers.splice(i, 1);
       }
     }
@@ -361,14 +367,14 @@ export class TurretSystem {
         continue;
       }
 
-      const aimPoint = target.group.position.clone().add(new THREE.Vector3(0, 1.35, 0));
+      const aimPoint = this.tmpAimPoint.copy(target.group.position).add(new THREE.Vector3(0, 1.35, 0));
       t.head.lookAt(aimPoint);
 
       if (state.rifleTier >= 3) {
         t.barrelCluster.rotation.z += dt * (isOverclocked ? 28 : 18);
       }
 
-      const startPos = new THREE.Vector3();
+      const startPos = this.tmpStartPos;
       t.muzzlePoint.getWorldPosition(startPos);
       t.laserLine.geometry.setFromPoints([startPos, aimPoint]);
       t.laserLine.visible = true;
@@ -407,8 +413,9 @@ export class TurretSystem {
           t.head.localToWorld(this.tmpEjectPos);
           this.combatFX.spawnShellCasing(this.tmpEjectPos, this.tmpRight);
 
-          // Crisp muzzle smoke puff
-          this.combatFX.spawnSmokePuff(startPos, 2, 0.92);
+          // Crisp muzzle smoke puff forward of the starburst
+          this.tmpSmokePos.copy(startPos).addScaledVector(this.tmpAimDir, 0.42);
+          this.combatFX.spawnSmokePuff(this.tmpSmokePos, 2, 0.92);
         } else {
           this.spawnTracer(startPos, aimPoint, state.rifleTier);
         }
@@ -420,8 +427,8 @@ export class TurretSystem {
         const finalDamage = isCrit ? shotDamage * 1.9 : shotDamage;
 
         if (isCrit) {
-          this.sceneManager.spawnParticles(aimPoint, 0xfef08a, 10);
-          this.sceneManager.spawnParticles(aimPoint, 0x991b1b, 4);
+          this.sceneManager.spawnParticles(aimPoint, 0xfef08a, 12);
+          this.sceneManager.spawnParticles(aimPoint, 0x991b1b, 5);
           this.combatFX?.spawnFloatingText(aimPoint, 'CRIT!', '#fef08a', true);
           this.combatFX?.spawnGroundDecal(
             target.group.position.x,
@@ -430,7 +437,7 @@ export class TurretSystem {
             0.65
           );
         } else {
-          this.sceneManager.spawnParticles(aimPoint, 0xffb703, 5);
+          this.sceneManager.spawnParticles(aimPoint, tracerColor, 7);
           if (
             state.rifleTier >= 3 ||
             isOverclocked ||

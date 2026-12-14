@@ -65,12 +65,31 @@ interface FirePatch {
 }
 
 interface LightningArc {
-  coreLine: THREE.Line;
-  glowLine: THREE.Line;
-  coreMat: THREE.LineBasicMaterial;
-  glowMat: THREE.LineBasicMaterial;
+  group: THREE.Group;
+  outerInst: THREE.InstancedMesh;
+  coreInst: THREE.InstancedMesh;
+  outerMat: THREE.MeshBasicMaterial;
+  coreMat: THREE.MeshBasicMaterial;
   life: number;
   maxLife: number;
+}
+
+interface ShockDome {
+  group: THREE.Group;
+  domeMesh: THREE.Mesh;
+  domeMat: THREE.MeshBasicMaterial;
+  innerMesh: THREE.Mesh | null;
+  innerMat: THREE.MeshBasicMaterial | null;
+  ringMesh: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  spireMesh: THREE.Mesh | null;
+  spireMat: THREE.MeshBasicMaterial | null;
+  light: THREE.PointLight | null;
+  baseLightIntensity: number;
+  startRadius: number;
+  endRadius: number;
+  age: number;
+  duration: number;
 }
 
 interface MuzzleBurst {
@@ -106,10 +125,14 @@ export class CombatFX {
   private smokeGeo = new THREE.IcosahedronGeometry(0.18, 1);
   private decalGeo = new THREE.PlaneGeometry(1, 1);
   private flameGeo = new THREE.ConeGeometry(0.32, 1.15, 6);
-  private fireGlowGeo = new THREE.CircleGeometry(4.6, 24);
+  private fireGlowGeo = new THREE.CircleGeometry(6.0, 28);
   private muzzleCoreGeo = new THREE.SphereGeometry(0.16, 8, 6);
   private muzzleJetGeo = new THREE.ConeGeometry(0.17, 0.82, 6);
   private muzzleSpikeGeo = new THREE.ConeGeometry(0.09, 0.58, 5);
+  private lightningSegGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, false);
+  private fireballSphereGeo = new THREE.SphereGeometry(1, 20, 14);
+  private empHemisphereGeo = new THREE.SphereGeometry(1, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52);
+  private shockTorusGeo = new THREE.TorusGeometry(1, 0.065, 10, 48);
 
   // Shared Materials
   private casingMat = new THREE.MeshStandardMaterial({
@@ -134,6 +157,7 @@ export class CombatFX {
   private decals: GroundDecal[] = [];
   private firePatches: FirePatch[] = [];
   private lightningArcs: LightningArc[] = [];
+  private shockDomes: ShockDome[] = [];
   private muzzleBursts: MuzzleBurst[] = [];
   private popups: FloatingPopup[] = [];
 
@@ -144,6 +168,7 @@ export class CombatFX {
   private static readonly MAX_DECALS = 120;
   private static readonly MAX_FIRE_LIGHTS = 3;
   private static readonly MAX_MUZZLE_BURSTS = 24;
+  private static readonly MAX_LIGHTNING_ARCS = 120;
   private static readonly MAX_POPUPS = 24;
 
   // Focus-Fire Ping Ring
@@ -171,11 +196,13 @@ export class CombatFX {
   private rainVelocities: Float32Array;
   private rainCount = 260;
 
-  // Reusable scratch vectors (zero per-frame GC churn)
+  // Reusable scratch vectors & matrix (zero per-frame GC churn)
   private tmpVecA = new THREE.Vector3();
   private tmpVecB = new THREE.Vector3();
   private tmpVecC = new THREE.Vector3();
+  private tmpVecD = new THREE.Vector3();
   private tmpQuat = new THREE.Quaternion();
+  private tmpMatrix = new THREE.Matrix4();
 
   constructor(
     scene: THREE.Scene,
@@ -186,11 +213,13 @@ export class CombatFX {
     this.camera = camera;
     this.overlayContainer = overlayContainer;
 
-    // Shift flame cone pivot to base so scaling Y grows upward from ground
-    this.flameGeo.translate(0, 0.55, 0);
+    // Shift flame cone pivot to exact base (1.15 / 2 = 0.575) so 100% of every flame stands tall above y = 0
+    this.flameGeo.translate(0, 0.575, 0);
     // Shift muzzle flash cones to base so starburst & jet radiate outward from muzzle
     this.muzzleJetGeo.translate(0, 0.41, 0);
     this.muzzleSpikeGeo.translate(0, 0.29, 0);
+    // Orient expanding shockwave torus flat on the XZ ground plane
+    this.shockTorusGeo.rotateX(Math.PI / 2);
 
     // Pre-generate procedural textures once
     this.bloodTextures = [
@@ -495,12 +524,12 @@ export class CombatFX {
     group.position.copy(mid);
     group.quaternion.copy(this.tmpQuat);
 
-    const baseRadius = thick ? 0.145 : 0.095;
+    const baseRadius = thick ? 0.165 : 0.115;
 
     const outerMat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
-      opacity: thick ? 0.92 : 0.86,
+      opacity: thick ? 0.95 : 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -520,7 +549,7 @@ export class CombatFX {
     group.add(outerMesh, coreMesh);
     this.scene.add(group);
 
-    const maxLife = thick ? 0.14 : 0.115;
+    const maxLife = thick ? 0.18 : 0.155;
     this.tracers.push({
       group,
       outerMat,
@@ -592,13 +621,14 @@ export class CombatFX {
       group.add(spike);
     }
 
+    group.scale.setScalar(1.45);
     this.scene.add(group);
     this.muzzleBursts.push({
       group,
       coreMat,
       flareMat,
-      life: 0.075,
-      maxLife: 0.075,
+      life: 0.115,
+      maxLife: 0.115,
     });
   }
 
@@ -734,11 +764,11 @@ export class CombatFX {
     const group = new THREE.Group();
     group.position.set(x, 0, z);
 
-    // Glowing charred ember carpet (radius 4.6m)
+    // Glowing charred orange-red magma carpet (radius 6.0m)
     const glowMat = new THREE.MeshBasicMaterial({
       map: this.fireGlowTexture,
       transparent: true,
-      opacity: 0.94,
+      opacity: 0.98,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -747,28 +777,31 @@ export class CombatFX {
     glowPlane.position.y = 0.055;
     group.add(glowPlane);
 
-    // Multi-layered roaring orange/gold/crimson flame cones (14 tongues at 1.55x scale)
+    // 22 layered roaring flame cones reaching 2.2m - 4.2m tall
     const flames: FlameTongue[] = [];
-    const flameColors = [0xdc2626, 0xff5a1f, 0xf97316, 0xfbbf24, 0xfef08a];
-    const flameCount = 14;
-    const flameScaleMult = 1.55;
+    const coreColors = [0xfef9c3, 0xfef08a, 0xfde047];
+    const outerColors = [0xdc2626, 0xff4500, 0xf97316, 0xfb923c, 0xfbbf24];
+    const flameCount = 22;
     for (let i = 0; i < flameCount; i++) {
+      const isCore = i < 6;
       const angle = (i / flameCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
-      const dist = i < 2 ? 0.25 + Math.random() * 0.35 : 0.8 + Math.random() * 3.1;
+      const dist = isCore ? 0.15 + Math.random() * 1.45 : 1.55 + Math.random() * 3.35;
       const fx = Math.cos(angle) * dist;
       const fz = Math.sin(angle) * dist;
 
       const mat = new THREE.MeshBasicMaterial({
-        color: flameColors[i % flameColors.length],
+        color: isCore
+          ? coreColors[i % coreColors.length]
+          : outerColors[i % outerColors.length],
         transparent: true,
-        opacity: 0.84,
+        opacity: isCore ? 0.94 : 0.86,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
 
       const mesh = new THREE.Mesh(this.flameGeo, mat);
-      const baseScaleXZ = (0.75 + Math.random() * 0.85) * flameScaleMult;
-      const baseScaleY = ((i < 2 ? 1.55 : 0.95) + Math.random() * 0.85) * flameScaleMult;
+      const baseScaleXZ = isCore ? 1.15 + Math.random() * 0.65 : 1.1 + Math.random() * 1.0;
+      const baseScaleY = isCore ? 2.6 + Math.random() * 1.0 : 2.0 + Math.random() * 1.25;
       mesh.position.set(fx, 0.04, fz);
       mesh.scale.set(baseScaleXZ, baseScaleY, baseScaleXZ);
       group.add(mesh);
@@ -781,7 +814,7 @@ export class CombatFX {
         baseScaleXZ,
         baseScaleY,
         phase: Math.random() * Math.PI * 2,
-        speed: 8 + Math.random() * 7,
+        speed: 8.5 + Math.random() * 7.5,
       });
     }
 
@@ -789,8 +822,8 @@ export class CombatFX {
     const activeLights = this.firePatches.reduce((acc, p) => acc + (p.light ? 1 : 0), 0);
     let light: THREE.PointLight | null = null;
     if (activeLights < CombatFX.MAX_FIRE_LIGHTS) {
-      light = new THREE.PointLight(0xff6b1a, 5.6, 20, 1.7);
-      light.position.set(0, 1.8, 0);
+      light = new THREE.PointLight(0xff6b1a, 7.2, 24, 1.6);
+      light.position.set(0, 2.2, 0);
       group.add(light);
     }
 
@@ -798,7 +831,7 @@ export class CombatFX {
     this.firePatches.push({
       x,
       z,
-      radius: 4.6,
+      radius: 6.0,
       group,
       glowMat,
       flames,
@@ -807,14 +840,90 @@ export class CombatFX {
       age: 0,
       duration,
     });
+
+    // Immediate expanding Aerial Napalm Fireball Dome (radius 1.4m -> 6.8m over 0.65s) + Shockwave Ring
+    const domeGroup = new THREE.Group();
+    domeGroup.position.set(x, 0.25, z);
+
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: 0xff6b1a,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const domeMesh = new THREE.Mesh(this.fireballSphereGeo, domeMat);
+    domeMesh.scale.setScalar(1.4);
+
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const innerMesh = new THREE.Mesh(this.fireballSphereGeo, innerMat);
+    innerMesh.scale.setScalar(1.4 * 0.68);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(this.shockTorusGeo, ringMat);
+    ringMesh.position.y = -0.15;
+    ringMesh.scale.setScalar(1.4);
+
+    domeGroup.add(domeMesh, innerMesh, ringMesh);
+    this.scene.add(domeGroup);
+    this.shockDomes.push({
+      group: domeGroup,
+      domeMesh,
+      domeMat,
+      innerMesh,
+      innerMat,
+      ringMesh,
+      ringMat,
+      spireMesh: null,
+      spireMat: null,
+      light: null,
+      baseLightIntensity: 0,
+      startRadius: 1.4,
+      endRadius: 6.8,
+      age: 0,
+      duration: 0.65,
+    });
+
+    // Immediate burst of 10 billowing dark smoke puffs above the fireball
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2 + Math.random() * 0.4;
+      const dist = Math.random() * 2.8;
+      this.tmpVecA.set(
+        x + Math.cos(ang) * dist,
+        1.35 + Math.random() * 1.4,
+        z + Math.sin(ang) * dist
+      );
+      this.spawnSmokePuff(this.tmpVecA, 1, 2.25 + Math.random() * 0.65, true);
+    }
   }
 
   public getActiveFirePatches(): { x: number; z: number; radius: number }[] {
     return this.firePatches.map((p) => ({ x: p.x, z: p.z, radius: p.radius }));
   }
 
-  public spawnLightningArc(start: THREE.Vector3, end: THREE.Vector3, life = 0.24): void {
-    const segments = 10;
+  private disposeLightningArc(arc: LightningArc): void {
+    this.scene.remove(arc.group);
+    arc.outerInst.dispose();
+    arc.coreInst.dispose();
+    arc.outerMat.dispose();
+    arc.coreMat.dispose();
+  }
+
+  public spawnLightningArc(start: THREE.Vector3, end: THREE.Vector3, life = 0.45): void {
+    const segments = 9;
     const points: THREE.Vector3[] = [];
     const span = this.tmpVecA.subVectors(end, start);
     const len = span.length();
@@ -825,98 +934,188 @@ export class CombatFX {
     const perpA = new THREE.Vector3(-dir.z, 0.25, dir.x).normalize();
     const perpB = new THREE.Vector3().crossVectors(dir, perpA).normalize();
 
-    const jitterAmp = Math.min(1.15, len * 0.15);
+    const jitterAmp = Math.min(1.3, len * 0.16);
     for (let i = 0; i <= segments; i++) {
       const t = i / segments;
       const pt = new THREE.Vector3().lerpVectors(start, end, t);
       if (i > 0 && i < segments) {
         const envelope = Math.sin(t * Math.PI);
         const offA = (Math.random() - 0.5) * 2 * jitterAmp * envelope;
-        const offB = (Math.random() - 0.5) * 1.3 * jitterAmp * envelope;
+        const offB = (Math.random() - 0.5) * 1.35 * jitterAmp * envelope;
         pt.addScaledVector(perpA, offA).addScaledVector(perpB, offB);
       }
       points.push(pt);
     }
 
-    const geo = new THREE.BufferGeometry().setFromPoints(points);
-    const coreMat = new THREE.LineBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.98,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const coreLine = new THREE.Line(geo, coreMat);
+    if (this.lightningArcs.length >= CombatFX.MAX_LIGHTNING_ARCS) {
+      const oldest = this.lightningArcs.shift();
+      if (oldest) this.disposeLightningArc(oldest);
+    }
 
-    // Secondary cyan halo slightly offset for thick electric glow
-    const glowPoints = points.map((p, idx) =>
-      idx === 0 || idx === points.length - 1
-        ? p.clone()
-        : p.clone().add(
-            new THREE.Vector3(
-              (Math.random() - 0.5) * 0.18,
-              (Math.random() - 0.5) * 0.18,
-              (Math.random() - 0.5) * 0.18
-            )
-          )
-    );
-    const glowGeo = new THREE.BufferGeometry().setFromPoints(glowPoints);
-    const glowMat = new THREE.LineBasicMaterial({
+    const outerMat = new THREE.MeshBasicMaterial({
       color: 0x22d3ee,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.94,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const glowLine = new THREE.Line(glowGeo, glowMat);
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 1.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
 
-    this.scene.add(coreLine, glowLine);
+    const outerInst = new THREE.InstancedMesh(this.lightningSegGeo, outerMat, segments);
+    const coreInst = new THREE.InstancedMesh(this.lightningSegGeo, coreMat, segments);
+    outerInst.frustumCulled = false;
+    coreInst.frustumCulled = false;
+
+    for (let i = 0; i < segments; i++) {
+      const p0 = points[i];
+      const p1 = points[i + 1];
+      this.tmpVecA.subVectors(p1, p0);
+      const segLen = Math.max(0.05, this.tmpVecA.length());
+      this.tmpVecB.copy(this.tmpVecA).divideScalar(segLen);
+      this.tmpQuat.setFromUnitVectors(UP_AXIS, this.tmpVecB);
+      this.tmpVecC.addVectors(p0, p1).multiplyScalar(0.5);
+
+      const paddedLen = segLen + 0.08;
+      this.tmpVecD.set(0.14, paddedLen, 0.14);
+      this.tmpMatrix.compose(this.tmpVecC, this.tmpQuat, this.tmpVecD);
+      outerInst.setMatrixAt(i, this.tmpMatrix);
+
+      this.tmpVecD.set(0.055, paddedLen, 0.055);
+      this.tmpMatrix.compose(this.tmpVecC, this.tmpQuat, this.tmpVecD);
+      coreInst.setMatrixAt(i, this.tmpMatrix);
+    }
+    outerInst.instanceMatrix.needsUpdate = true;
+    coreInst.instanceMatrix.needsUpdate = true;
+
+    const group = new THREE.Group();
+    group.add(outerInst, coreInst);
+    this.scene.add(group);
+
     this.lightningArcs.push({
-      coreLine,
-      glowLine,
+      group,
+      outerInst,
+      coreInst,
+      outerMat,
       coreMat,
-      glowMat,
       life,
       maxLife: life,
     });
   }
 
   /**
-   * Fires an expanding electric shock lattice of 12 jagged cyan lightning bolts
-   * radiating across street chokepoints (r = 8m -> 26m) so EMP always crackles vividly.
+   * Fires 14 thick volumetric 3D jagged cyan lightning bolts radiating across all 4 avenues
+   * (r = 7m -> 28m) + cross-ring arcs + expanding 3D Cyan Electric Shockwave Dome + Tesla Spire Flash.
    */
   public spawnEmpArcRing(origin = new THREE.Vector3(0, 3.4, 0)): void {
-    const boltCount = 12;
+    const boltCount = 14;
     const innerPts: THREE.Vector3[] = [];
     const midPts: THREE.Vector3[] = [];
 
     for (let i = 0; i < boltCount; i++) {
-      const angle = (i / boltCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
+      const angle = (i / boltCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.1;
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
 
-      const inner = new THREE.Vector3(cos * 8.0, 1.65, sin * 8.0);
-      const mid = new THREE.Vector3(cos * 16.5, 0.95, sin * 16.5);
-      const outer = new THREE.Vector3(cos * 26.0, 0.45, sin * 26.0);
+      const inner = new THREE.Vector3(cos * 7.0, 1.85, sin * 7.0);
+      const mid = new THREE.Vector3(cos * 17.5, 1.15, sin * 17.5);
+      const outer = new THREE.Vector3(cos * 28.0, 0.55, sin * 28.0);
 
       innerPts.push(inner);
       midPts.push(mid);
 
-      // Radial jagged street bolt (8m -> 26m)
-      this.spawnLightningArc(inner, outer, 0.36);
+      // Radial jagged street bolt (7m -> 28m)
+      this.spawnLightningArc(inner, outer, 0.45);
 
-      // Spire feeder bolts on the 4 avenue axes
-      if (i % 3 === 0) {
-        this.spawnLightningArc(origin, inner, 0.34);
+      // Spire feeder bolts from central Tesla Spire
+      if (i % 2 === 0) {
+        this.spawnLightningArc(origin, inner, 0.45);
       }
     }
 
-    // Shock lattice cross-rings at r=8m and r=16.5m
+    // Shock lattice cross-rings at r=7m and r=17.5m
     for (let i = 0; i < boltCount; i++) {
       const next = (i + 1) % boltCount;
-      this.spawnLightningArc(innerPts[i], innerPts[next], 0.3);
-      this.spawnLightningArc(midPts[i], midPts[next], 0.34);
+      this.spawnLightningArc(innerPts[i], innerPts[next], 0.42);
+      this.spawnLightningArc(midPts[i], midPts[next], 0.45);
     }
+
+    // Massive expanding 3D Cyan Electric Shockwave Dome + Ring (r = 2.5m -> 28m over 0.58s) + Tesla Spire Flash
+    const empGroup = new THREE.Group();
+    empGroup.position.set(origin.x, 0.08, origin.z);
+
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.56,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const domeMesh = new THREE.Mesh(this.empHemisphereGeo, domeMat);
+    domeMesh.scale.setScalar(2.5);
+
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.36,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const innerMesh = new THREE.Mesh(this.empHemisphereGeo, innerMat);
+    innerMesh.scale.setScalar(2.5 * 0.92);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(this.shockTorusGeo, ringMat);
+    ringMesh.position.y = 0.25;
+    ringMesh.scale.setScalar(2.5);
+
+    // Central Tesla Spire Flash
+    const spireMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const spireMesh = new THREE.Mesh(this.fireballSphereGeo, spireMat);
+    spireMesh.position.y = Math.max(0.5, origin.y);
+    spireMesh.scale.setScalar(2.4);
+
+    const light = new THREE.PointLight(0x38bdf8, 12.0, 46, 1.4);
+    light.position.set(0, Math.max(2.0, origin.y), 0);
+
+    empGroup.add(domeMesh, innerMesh, ringMesh, spireMesh, light);
+    this.scene.add(empGroup);
+    this.shockDomes.push({
+      group: empGroup,
+      domeMesh,
+      domeMat,
+      innerMesh,
+      innerMat,
+      ringMesh,
+      ringMat,
+      spireMesh,
+      spireMat,
+      light,
+      baseLightIntensity: 12.0,
+      startRadius: 2.5,
+      endRadius: 28.0,
+      age: 0,
+      duration: 0.58,
+    });
   }
 
   public setFocusPing(x: number, z: number): void {
@@ -1027,7 +1226,7 @@ export class CombatFX {
         continue;
       }
       const ratio = mb.life / mb.maxLife;
-      const pulseScale = 0.85 + (1 - ratio) * 0.65;
+      const pulseScale = 1.45 * (0.85 + (1 - ratio) * 0.65);
       mb.group.scale.setScalar(pulseScale);
       mb.coreMat.opacity = ratio;
       mb.flareMat.opacity = ratio * 0.94;
@@ -1130,39 +1329,77 @@ export class CombatFX {
       }
 
       if (fp.light) {
+        const burst = fp.age < 0.65 ? (1 - fp.age / 0.65) * 4.5 : 0;
         fp.light.intensity =
-          (4.2 + Math.sin(fp.age * 17) * 0.9 + Math.cos(fp.age * 29) * 0.5) * fade;
+          (5.2 + burst + Math.sin(fp.age * 17) * 1.1 + Math.cos(fp.age * 29) * 0.6) * fade;
       }
 
       fp.smokeCooldown -= clampedDt;
       if (fp.smokeCooldown <= 0 && fade > 0.2) {
-        fp.smokeCooldown = 0.11 + Math.random() * 0.08;
+        fp.smokeCooldown = 0.1 + Math.random() * 0.08;
         this.tmpVecA.set(
-          fp.x + (Math.random() - 0.5) * 3.4,
-          1.15,
-          fp.z + (Math.random() - 0.5) * 3.4
+          fp.x + (Math.random() - 0.5) * 4.2,
+          1.35,
+          fp.z + (Math.random() - 0.5) * 4.2
         );
-        this.spawnSmokePuff(this.tmpVecA, 2, 1.85, true);
+        this.spawnSmokePuff(this.tmpVecA, 2, 2.05, true);
       }
     }
 
-    // 6. Update Jagged Tesla Lightning Arcs
+    // 5b. Update Expanding Napalm Fireball & EMP Shockwave Domes
+    for (let i = this.shockDomes.length - 1; i >= 0; i--) {
+      const d = this.shockDomes[i];
+      d.age += clampedDt;
+      if (d.age >= d.duration) {
+        this.scene.remove(d.group);
+        d.domeMat.dispose();
+        d.innerMat?.dispose();
+        d.ringMat.dispose();
+        d.spireMat?.dispose();
+        this.shockDomes.splice(i, 1);
+        continue;
+      }
+
+      const t = d.age / d.duration;
+      const eased = 1 - Math.pow(1 - t, 2.1);
+      const r = d.startRadius + (d.endRadius - d.startRadius) * eased;
+      const fade = Math.pow(1 - t, 1.35);
+
+      d.domeMesh.scale.setScalar(r);
+      d.domeMat.opacity = (d.spireMesh ? 0.56 : 0.78) * fade;
+
+      if (d.innerMesh && d.innerMat) {
+        d.innerMesh.scale.setScalar(r * (d.spireMesh ? 0.92 : 0.68));
+        d.innerMat.opacity = (d.spireMesh ? 0.36 : 0.92) * Math.pow(1 - t, 1.75);
+      }
+
+      d.ringMesh.scale.setScalar(r * 1.04);
+      d.ringMat.opacity = 0.96 * fade;
+
+      if (d.spireMesh && d.spireMat) {
+        const spireScale = 2.4 + eased * 2.8;
+        d.spireMesh.scale.set(spireScale, spireScale * 1.25, spireScale);
+        d.spireMat.opacity = Math.pow(1 - t, 2.0);
+      }
+
+      if (d.light) {
+        d.light.intensity = d.baseLightIntensity * Math.pow(1 - t, 1.8);
+      }
+    }
+
+    // 6. Update Volumetric 3D Tesla Lightning Arcs
     for (let i = this.lightningArcs.length - 1; i >= 0; i--) {
       const arc = this.lightningArcs[i];
       arc.life -= clampedDt;
       if (arc.life <= 0) {
-        this.scene.remove(arc.coreLine, arc.glowLine);
-        arc.coreLine.geometry.dispose();
-        arc.glowLine.geometry.dispose();
-        arc.coreMat.dispose();
-        arc.glowMat.dispose();
+        this.disposeLightningArc(arc);
         this.lightningArcs.splice(i, 1);
         continue;
       }
       const ratio = arc.life / arc.maxLife;
-      const flicker = 0.72 + Math.random() * 0.28;
+      const flicker = 0.76 + Math.random() * 0.24;
       arc.coreMat.opacity = ratio * flicker;
-      arc.glowMat.opacity = ratio * 0.82 * flicker;
+      arc.outerMat.opacity = ratio * 0.9 * flicker;
     }
 
     // 7. Update Focus-Fire Ping Ring

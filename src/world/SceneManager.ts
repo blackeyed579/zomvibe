@@ -72,8 +72,8 @@ export class SceneManager {
     this.textures = new ProceduralTextures();
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x6ea8df);
-    this.scene.fog = new THREE.FogExp2(0x6ea8df, 0.0024);
+    this.scene.background = new THREE.Color(0x88c2f7);
+    this.scene.fog = new THREE.FogExp2(0x88c2f7, 0.0014);
 
     this.camera = new THREE.PerspectiveCamera(
       45,
@@ -92,7 +92,7 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.28;
+    this.renderer.toneMappingExposure = 1.38;
 
     // Physical PBR Environment Reflections so metal, wet asphalt, glass & skin look genuinely 3D
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -113,10 +113,10 @@ export class SceneManager {
     this.composer.addPass(new OutputPass());
 
     // Multi-point Tactical Lighting
-    this.ambientLight = new THREE.HemisphereLight(0xdff2ff, 0x8c7b66, 1.85);
+    this.ambientLight = new THREE.HemisphereLight(0xffffff, 0xb8a389, 2.25);
     this.scene.add(this.ambientLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff5db, 4.2);
+    this.sunLight = new THREE.DirectionalLight(0xfff6dc, 5.2);
     this.sunLight.position.set(34, 48, 28);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
@@ -197,7 +197,7 @@ export class SceneManager {
     const groundGeo = new THREE.CircleGeometry(125, 72);
     const groundMat = new THREE.MeshStandardMaterial({
       map: this.textures.ground,
-      color: 0x8a97a8,
+      color: 0x9aa6b5,
       roughness: 0.9,
       metalness: 0.04,
     });
@@ -385,13 +385,14 @@ export class SceneManager {
 
   public spawnMuzzleFlash(pos: THREE.Vector3, colorHex = 0xfbbf24): void {
     if (this.muzzleFlashes.length > 6) return; // Cap active dynamic point lights for smooth FPS
-    const light = new THREE.PointLight(colorHex, 3.2, 9);
+    const light = new THREE.PointLight(colorHex, 4.6, 11);
     light.position.copy(pos);
     const mat = new THREE.MeshBasicMaterial({ color: colorHex });
     const mesh = new THREE.Mesh(this.flashGeo, mat);
     mesh.position.copy(pos);
+    mesh.scale.setScalar(1.5);
     this.scene.add(light, mesh);
-    this.muzzleFlashes.push({ light, mesh, life: 0.055 });
+    this.muzzleFlashes.push({ light, mesh, life: 0.10 });
   }
 
   public update(dt: number, sunFactor: number, isBlackout: boolean): void {
@@ -410,17 +411,17 @@ export class SceneManager {
     const dayT = THREE.MathUtils.clamp((sunFactor - 0.12) / 0.88, 0, 1);
 
     // Dramatic Day vs. Night Tonal Contrast
-    const daySky = new THREE.Color(0x6ea8df);
+    const daySky = new THREE.Color(0x88c2f7);
     const nightSky = new THREE.Color(0x0b1322);
     const currentSky = nightSky.clone().lerp(daySky, dayT);
 
     this.scene.background = currentSky;
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(currentSky);
-      this.scene.fog.density = 0.0056 + (0.0024 - 0.0056) * dayT;
+      this.scene.fog.density = 0.0056 + (0.0014 - 0.0056) * dayT;
     }
 
-    this.renderer.toneMappingExposure = 1.06 + (1.28 - 1.06) * dayT;
+    this.renderer.toneMappingExposure = 1.06 + (1.38 - 1.06) * dayT;
     this.scene.environmentIntensity = 0.34 + dayT * 0.24;
 
     const starMat = this.starField.material as THREE.PointsMaterial;
@@ -428,10 +429,10 @@ export class SceneManager {
     this.starField.rotation.y += dt * 0.008;
 
     // Warm golden sunlit afternoon during PREP -> Crisp cool-blue moonlight during ASSAULT
-    const daySunColor = new THREE.Color(0xfff5db);
+    const daySunColor = new THREE.Color(0xfff6dc);
     const nightMoonColor = new THREE.Color(0x7fb4ff);
     this.sunLight.color.copy(nightMoonColor).lerp(daySunColor, dayT);
-    this.sunLight.intensity = 0.95 + (4.2 - 0.95) * dayT;
+    this.sunLight.intensity = 0.95 + (5.2 - 0.95) * dayT;
 
     const sunAngle = (1 - dayT) * Math.PI * 0.45;
     const sx = Math.cos(sunAngle) * 42;
@@ -445,9 +446,9 @@ export class SceneManager {
     );
 
     // Warm sky/ground hemisphere in day -> moody slate-blue night ambient
-    this.ambientLight.color.setHex(0x5b7db1).lerp(new THREE.Color(0xdff2ff), dayT);
-    this.ambientLight.groundColor.setHex(0x161d2b).lerp(new THREE.Color(0x8c7b66), dayT);
-    this.ambientLight.intensity = 0.55 + (1.85 - 0.55) * dayT;
+    this.ambientLight.color.setHex(0x5b7db1).lerp(new THREE.Color(0xffffff), dayT);
+    this.ambientLight.groundColor.setHex(0x161d2b).lerp(new THREE.Color(0xb8a389), dayT);
+    this.ambientLight.intensity = 0.55 + (2.25 - 0.55) * dayT;
     this.rimLight.intensity = 0.85 - dayT * 0.45;
 
     this.bunkerSpotLight.intensity = isBlackout ? 0.6 : (1 - dayT) * 2.4 + 0.25;
@@ -498,6 +499,7 @@ export class SceneManager {
       mf.life -= dt;
       if (mf.life <= 0) {
         this.scene.remove(mf.light, mf.mesh);
+        (mf.mesh.material as THREE.Material).dispose();
         this.muzzleFlashes.splice(i, 1);
       }
     }
