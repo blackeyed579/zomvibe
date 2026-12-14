@@ -874,8 +874,10 @@ export class HudController {
     updateBtn('buy-turret', 'cost-turret', 'turret', s.turretCount >= s.maxTurrets);
     if (s.turretCount >= s.maxTurrets) {
       this.el('title-turret').textContent = 'Max Perimeter Towers (8/8)';
+      this.el('desc-turret').textContent = 'All 8 bastion mounts active';
     } else {
       this.el('title-turret').textContent = `Deploy AI Rifle Tower (${s.turretCount}/${s.maxTurrets})`;
+      this.el('desc-turret').textContent = 'Mounts auto-turret on bastion';
     }
 
     updateBtn('buy-rifle-upgrade', 'cost-rifle-up', 'rifleUpgrade');

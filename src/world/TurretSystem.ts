@@ -38,10 +38,11 @@ export class TurretSystem {
   private tmpQuat = new THREE.Quaternion();
   private tmpRight = new THREE.Vector3();
   private tmpEjectPos = new THREE.Vector3();
+  private tmpAimDir = new THREE.Vector3();
 
   // Matches the 8 Perimeter Wall Bastions at r = 13.5m
   public readonly turretRadius = 13.5;
-  public readonly maxRange = 32.5;
+  public readonly maxRange = 24.0;
 
   // Symmetric deployment order so 2 towers = opposite sides, 4 = all 4 quadrants, 8 = full octagon
   private readonly slotOrder = [0, 4, 2, 6, 1, 5, 3, 7];
@@ -284,7 +285,7 @@ export class TurretSystem {
   }
 
   private spawnTracer(start: THREE.Vector3, end: THREE.Vector3, tier: number): void {
-    const color = tier >= 3 ? 0xfbbf24 : tier === 2 ? 0x38bdf8 : 0xfef08a;
+    const color = tier >= 3 ? 0xff9500 : 0xffb703;
     const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
     const mat = new THREE.LineBasicMaterial({ color });
     const line = new THREE.Line(geo, mat);
@@ -389,14 +390,15 @@ export class TurretSystem {
         const tracerColor = isOverclocked
           ? 0x38bdf8
           : state.rifleTier >= 3
-          ? 0xfbbf24
-          : state.rifleTier === 2
-          ? 0x38bdf8
-          : 0xfef08a;
+          ? 0xff9500
+          : 0xffb703;
         const thickTracer = isOverclocked || state.rifleTier >= 3;
 
         if (this.combatFX) {
           this.combatFX.spawnTracerBolt(startPos, aimPoint, tracerColor, thickTracer);
+
+          this.tmpAimDir.subVectors(aimPoint, startPos).normalize();
+          this.combatFX.spawnMuzzleBurst(startPos, this.tmpAimDir, tracerColor);
 
           // Eject spinning brass shell casing from right side of receiver
           t.head.getWorldQuaternion(this.tmpQuat);
@@ -405,32 +407,43 @@ export class TurretSystem {
           t.head.localToWorld(this.tmpEjectPos);
           this.combatFX.spawnShellCasing(this.tmpEjectPos, this.tmpRight);
 
-          // Subtle muzzle smoke puff
-          this.combatFX.spawnSmokePuff(startPos, 1, 0.72);
+          // Crisp muzzle smoke puff
+          this.combatFX.spawnSmokePuff(startPos, 2, 0.92);
         } else {
           this.spawnTracer(startPos, aimPoint, state.rifleTier);
         }
 
-        this.sceneManager.spawnMuzzleFlash(
-          startPos,
-          isOverclocked
-            ? 0x38bdf8
-            : state.rifleTier >= 3
-            ? 0xfbbf24
-            : state.rifleTier === 2
-            ? 0x38bdf8
-            : 0xfef08a
-        );
+        this.sceneManager.spawnMuzzleFlash(startPos, tracerColor);
 
         // 18% Critical Headshot Chance
         const isCrit = Math.random() < 0.18;
         const finalDamage = isCrit ? shotDamage * 1.9 : shotDamage;
 
         if (isCrit) {
-          this.sceneManager.spawnParticles(aimPoint, 0xfef08a, 7);
+          this.sceneManager.spawnParticles(aimPoint, 0xfef08a, 10);
+          this.sceneManager.spawnParticles(aimPoint, 0x991b1b, 4);
           this.combatFX?.spawnFloatingText(aimPoint, 'CRIT!', '#fef08a', true);
+          this.combatFX?.spawnGroundDecal(
+            target.group.position.x,
+            target.group.position.z,
+            'blood',
+            0.65
+          );
         } else {
-          this.sceneManager.spawnParticles(aimPoint, 0xfbbf24, 3);
+          this.sceneManager.spawnParticles(aimPoint, 0xffb703, 5);
+          if (
+            state.rifleTier >= 3 ||
+            isOverclocked ||
+            target.kind === 'brute' ||
+            Math.random() < 0.25
+          ) {
+            this.combatFX?.spawnGroundDecal(
+              target.group.position.x,
+              target.group.position.z,
+              'blood',
+              0.65
+            );
+          }
         }
 
         this.sfx.playRifleShot(state.rifleTier);

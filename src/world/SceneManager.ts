@@ -72,8 +72,8 @@ export class SceneManager {
     this.textures = new ProceduralTextures();
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x4f78a8);
-    this.scene.fog = new THREE.FogExp2(0x4f78a8, 0.0038);
+    this.scene.background = new THREE.Color(0x6ea8df);
+    this.scene.fog = new THREE.FogExp2(0x6ea8df, 0.0024);
 
     this.camera = new THREE.PerspectiveCamera(
       45,
@@ -92,7 +92,7 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.28;
 
     // Physical PBR Environment Reflections so metal, wet asphalt, glass & skin look genuinely 3D
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -113,10 +113,10 @@ export class SceneManager {
     this.composer.addPass(new OutputPass());
 
     // Multi-point Tactical Lighting
-    this.ambientLight = new THREE.HemisphereLight(0xe0f2fe, 0x6b5c49, 1.35);
+    this.ambientLight = new THREE.HemisphereLight(0xdff2ff, 0x8c7b66, 1.85);
     this.scene.add(this.ambientLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffe9c4, 3.1);
+    this.sunLight = new THREE.DirectionalLight(0xfff5db, 4.2);
     this.sunLight.position.set(34, 48, 28);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
@@ -142,7 +142,7 @@ export class SceneManager {
     // 4 Perimeter Stadium Floodlights illuminating the kill-zone at night
     const floodAngles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
     for (const ang of floodAngles) {
-      const fl = new THREE.PointLight(0xdbeafe, 2.6, 44, 1.3);
+      const fl = new THREE.PointLight(0xdbeafe, 0.0, 44, 1.3);
       fl.position.set(Math.cos(ang) * 23, 9.5, Math.sin(ang) * 23);
       this.scene.add(fl);
       this.perimeterFloodLights.push(fl);
@@ -197,9 +197,9 @@ export class SceneManager {
     const groundGeo = new THREE.CircleGeometry(125, 72);
     const groundMat = new THREE.MeshStandardMaterial({
       map: this.textures.ground,
-      color: 0x3b4859,
-      roughness: 0.92,
-      metalness: 0.08,
+      color: 0x8a97a8,
+      roughness: 0.9,
+      metalness: 0.04,
     });
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.rotation.x = -Math.PI / 2;
@@ -410,25 +410,28 @@ export class SceneManager {
     const dayT = THREE.MathUtils.clamp((sunFactor - 0.12) / 0.88, 0, 1);
 
     // Dramatic Day vs. Night Tonal Contrast
-    const daySky = new THREE.Color(0x4f78a8);
-    const nightSky = new THREE.Color(0x0c1526);
+    const daySky = new THREE.Color(0x6ea8df);
+    const nightSky = new THREE.Color(0x0b1322);
     const currentSky = nightSky.clone().lerp(daySky, dayT);
 
     this.scene.background = currentSky;
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(currentSky);
-      this.scene.fog.density = 0.0058 + (0.0038 - 0.0058) * dayT;
+      this.scene.fog.density = 0.0056 + (0.0024 - 0.0056) * dayT;
     }
 
+    this.renderer.toneMappingExposure = 1.06 + (1.28 - 1.06) * dayT;
+    this.scene.environmentIntensity = 0.34 + dayT * 0.24;
+
     const starMat = this.starField.material as THREE.PointsMaterial;
-    starMat.opacity = Math.max(0.04, (1 - dayT) * 0.88);
+    starMat.opacity = Math.max(0.02, (1 - dayT) * 0.88);
     this.starField.rotation.y += dt * 0.008;
 
-    // Warm golden late-afternoon sun during PREP -> Crisp cool-blue moonlight during ASSAULT
-    const daySunColor = new THREE.Color(0xffe9c4);
-    const nightMoonColor = new THREE.Color(0x7db3ff);
+    // Warm golden sunlit afternoon during PREP -> Crisp cool-blue moonlight during ASSAULT
+    const daySunColor = new THREE.Color(0xfff5db);
+    const nightMoonColor = new THREE.Color(0x7fb4ff);
     this.sunLight.color.copy(nightMoonColor).lerp(daySunColor, dayT);
-    this.sunLight.intensity = 0.95 + (3.1 - 0.95) * dayT;
+    this.sunLight.intensity = 0.95 + (4.2 - 0.95) * dayT;
 
     const sunAngle = (1 - dayT) * Math.PI * 0.45;
     const sx = Math.cos(sunAngle) * 42;
@@ -438,20 +441,21 @@ export class SceneManager {
 
     this.sunOrb.position.set(sx * 2.5, sy * 2.0, sz * 2.5);
     (this.sunOrb.material as THREE.MeshBasicMaterial).color.setHex(
-      dayT > 0.45 ? 0xfde68a : 0xdbeafe
+      dayT > 0.45 ? 0xfef08a : 0xdbeafe
     );
 
     // Warm sky/ground hemisphere in day -> moody slate-blue night ambient
-    this.ambientLight.color.setHex(0x5b7db1).lerp(new THREE.Color(0xe0f2fe), dayT);
-    this.ambientLight.groundColor.setHex(0x161d2b).lerp(new THREE.Color(0x6b5c49), dayT);
-    this.ambientLight.intensity = 0.62 + (1.35 - 0.62) * dayT;
-    this.rimLight.intensity = 0.85 - dayT * 0.35;
+    this.ambientLight.color.setHex(0x5b7db1).lerp(new THREE.Color(0xdff2ff), dayT);
+    this.ambientLight.groundColor.setHex(0x161d2b).lerp(new THREE.Color(0x8c7b66), dayT);
+    this.ambientLight.intensity = 0.55 + (1.85 - 0.55) * dayT;
+    this.rimLight.intensity = 0.85 - dayT * 0.45;
 
-    this.bunkerSpotLight.intensity = isBlackout ? 0.6 : 2.6 - dayT * 0.9;
+    this.bunkerSpotLight.intensity = isBlackout ? 0.6 : (1 - dayT) * 2.4 + 0.25;
     this.bunkerSpotLight.color.setHex(isBlackout ? 0xef4444 : 0x38bdf8);
 
-    // Ramp up the 4 perimeter kill-zone floodlights + city streetlamps as night falls
-    const floodIntensity = isBlackout ? 0.55 : (1 - dayT) * 3.1 + 0.35;
+    // Ramp up the 4 perimeter kill-zone floodlights only as dusk falls (OFF during bright Day Prep)
+    const nightFloodFade = THREE.MathUtils.clamp((0.65 - sunFactor) / 0.53, 0, 1);
+    const floodIntensity = isBlackout ? 0.55 : nightFloodFade * 3.1;
     for (const fl of this.perimeterFloodLights) {
       fl.intensity = floodIntensity;
       fl.color.setHex(isBlackout ? 0xfca5a5 : 0xffe4a3);

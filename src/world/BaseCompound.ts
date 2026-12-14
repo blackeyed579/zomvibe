@@ -52,6 +52,7 @@ export class BaseCompound {
     this.scene.add(this.root);
 
     this.buildCourtyardAndPerimeterWall();
+    this.buildCourtyardDetails();
     this.buildCentralBunker();
     this.buildDroneLandingPad();
 
@@ -76,13 +77,13 @@ export class BaseCompound {
   }
 
   private buildCourtyardAndPerimeterWall(): void {
-    // Inner armored weathered-steel & concrete courtyard slab
+    // Inner armored weathered-steel & concrete courtyard slab (bright sunlit concrete in day)
     const slabGeo = new THREE.CylinderGeometry(13.5, 13.95, 0.28, 16);
     const slabMat = new THREE.MeshStandardMaterial({
       map: this.textures.concrete,
-      color: 0x3b4452,
-      roughness: 0.85,
-      metalness: 0.28,
+      color: 0xa2b0c2,
+      roughness: 0.84,
+      metalness: 0.14,
     });
     const slab = new THREE.Mesh(slabGeo, slabMat);
     slab.position.y = 0.14;
@@ -144,9 +145,9 @@ export class BaseCompound {
     const bastions = this.getBastionPositions(8);
     const wallMat = new THREE.MeshStandardMaterial({
       map: this.textures.concrete,
-      color: 0x6b7785,
-      roughness: 0.74,
-      metalness: 0.36,
+      color: 0x8a97a8,
+      roughness: 0.76,
+      metalness: 0.22,
     });
     const trimMat = new THREE.MeshStandardMaterial({
       color: 0x111827,
@@ -236,14 +237,209 @@ export class BaseCompound {
     }
   }
 
+  private createOilStainTexture(): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    const cx = size / 2;
+    const cy = size / 2;
+
+    for (let i = 0; i < 6; i++) {
+      const ox = cx + (i - 2.5) * 9;
+      const oy = cy + ((i % 3) - 1) * 8;
+      const r = 24 + (i % 3) * 12;
+      const g = ctx.createRadialGradient(ox, oy, 2, ox, oy, r);
+      g.addColorStop(0, 'rgba(14, 16, 20, 0.72)');
+      g.addColorStop(0.55, 'rgba(28, 26, 22, 0.42)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private buildCourtyardDetails(): void {
+    const deckY = 0.28;
+    const curbMat = new THREE.MeshStandardMaterial({
+      map: this.textures.concrete,
+      color: 0x7c8896,
+      roughness: 0.85,
+      metalness: 0.12,
+    });
+    const grateMat = new THREE.MeshStandardMaterial({
+      color: 0x262f3b,
+      roughness: 0.5,
+      metalness: 0.72,
+    });
+    const cableOrangeMat = new THREE.MeshStandardMaterial({
+      color: 0xd97706,
+      roughness: 0.65,
+      metalness: 0.1,
+    });
+    const woodMatA = new THREE.MeshStandardMaterial({ color: 0x7c5836, roughness: 0.92 });
+    const woodMatB = new THREE.MeshStandardMaterial({ color: 0x614226, roughness: 0.94 });
+    const crateOliveMat = new THREE.MeshStandardMaterial({ color: 0x4b593c, roughness: 0.82 });
+    const crateSlateMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.72, metalness: 0.25 });
+
+    // 1. Concrete Cable Trenches (recessed grating channels with concrete curbs & insulated cables)
+    const addCableTrench = (cx: number, cz: number, length: number, rotY: number) => {
+      const tGroup = new THREE.Group();
+      tGroup.position.set(cx, deckY, cz);
+      tGroup.rotation.y = rotY;
+
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.035, length), grateMat);
+      bed.position.y = 0.018;
+      bed.receiveShadow = true;
+      tGroup.add(bed);
+
+      for (const side of [-0.36, 0.36]) {
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.055, length), curbMat);
+        curb.position.set(side, 0.028, 0);
+        curb.receiveShadow = true;
+        tGroup.add(curb);
+      }
+
+      // Cross-rib steel grating slats
+      const ribGeo = new THREE.BoxGeometry(0.56, 0.016, 0.09);
+      const ribCount = Math.floor(length / 0.26);
+      for (let r = 0; r < ribCount; r++) {
+        const rz = -length / 2 + 0.15 + r * 0.26;
+        const rib = new THREE.Mesh(ribGeo, curbMat);
+        rib.position.set(0, 0.04, rz);
+        tGroup.add(rib);
+      }
+
+      // Heavy orange power conduit running along the trench lip
+      const cable = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.032, 0.032, length * 0.96, 6),
+        cableOrangeMat
+      );
+      cable.rotation.x = Math.PI / 2;
+      cable.position.set(0.24, 0.048, 0);
+      tGroup.add(cable);
+
+      this.root.add(tGroup);
+    };
+
+    // Trench links from bunker apron toward helipad and perimeter wall service bays
+    addCableTrench(-2.1, 4.4, 3.8, -0.35);
+    addCableTrench(2.2, 4.4, 3.8, 0.35);
+    addCableTrench(-11.2, 0.8, 5.4, 0.08);
+    addCableTrench(11.2, -0.8, 5.2, -0.08);
+    addCableTrench(0.0, -11.4, 6.2, Math.PI / 2);
+
+    // 2. Stacked Wooden Pallets & Tactical Supply Crates tucked around courtyard perimeter
+    const plankGeo = new THREE.BoxGeometry(1.15, 0.04, 0.16);
+    const runnerGeo = new THREE.BoxGeometry(0.09, 0.08, 1.05);
+    const addPallet = (parent: THREE.Group, x: number, y: number, z: number, rotY: number) => {
+      const pGroup = new THREE.Group();
+      pGroup.position.set(x, y, z);
+      pGroup.rotation.y = rotY;
+      for (const rx of [-0.46, 0, 0.46]) {
+        const runner = new THREE.Mesh(runnerGeo, woodMatB);
+        runner.position.set(rx, 0.04, 0);
+        runner.castShadow = true;
+        runner.receiveShadow = true;
+        pGroup.add(runner);
+      }
+      for (let s = -2; s <= 2; s++) {
+        const plank = new THREE.Mesh(plankGeo, s % 2 === 0 ? woodMatA : woodMatB);
+        plank.position.set(0, 0.1, s * 0.22);
+        plank.castShadow = true;
+        plank.receiveShadow = true;
+        pGroup.add(plank);
+      }
+      parent.add(pGroup);
+    };
+
+    const crateClusterSpots: [number, number, number][] = [
+      [-4.4, 9.8, 0.22],
+      [4.3, 9.8, -0.35],
+      [-10.6, -5.6, 0.65],
+      [10.5, -5.8, -0.55],
+      [10.6, 5.8, 0.4],
+      [-1.5, -11.3, 0.15],
+    ];
+
+    const bigCrateGeo = new THREE.BoxGeometry(0.68, 0.56, 0.68);
+    const smallCrateGeo = new THREE.BoxGeometry(0.48, 0.42, 0.52);
+
+    crateClusterSpots.forEach(([cx, cz, rotY], idx) => {
+      const cGroup = new THREE.Group();
+      cGroup.position.set(cx, deckY, cz);
+      cGroup.rotation.y = rotY;
+
+      addPallet(cGroup, 0, 0, 0, 0);
+      if (idx % 2 === 0) {
+        addPallet(cGroup, 0.04, 0.12, -0.02, 0.09);
+      }
+
+      const baseY = idx % 2 === 0 ? 0.24 : 0.12;
+      const c1 = new THREE.Mesh(bigCrateGeo, idx % 2 === 0 ? crateOliveMat : woodMatA);
+      c1.position.set(-0.18, baseY + 0.28, 0.05);
+      c1.rotation.y = 0.08;
+      c1.castShadow = true;
+      c1.receiveShadow = true;
+      cGroup.add(c1);
+
+      const c2 = new THREE.Mesh(smallCrateGeo, crateSlateMat);
+      c2.position.set(0.32, baseY + 0.21, -0.14);
+      c2.rotation.y = -0.24;
+      c2.castShadow = true;
+      c2.receiveShadow = true;
+      cGroup.add(c2);
+
+      const c3 = new THREE.Mesh(smallCrateGeo, woodMatB);
+      c3.position.set(-0.14, baseY + 0.56 + 0.21, 0.02);
+      c3.rotation.y = 0.32;
+      c3.castShadow = true;
+      cGroup.add(c3);
+
+      this.root.add(cGroup);
+    });
+
+    // 3. Industrial Oil Stain & Grime Accents on Courtyard Slab
+    const oilMat = new THREE.MeshBasicMaterial({
+      map: this.createOilStainTexture(),
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    });
+    const oilSpots: [number, number, number, number][] = [
+      [5.4, 5.2, 2.3, 0.4],
+      [-5.6, 5.4, 1.9, -0.8],
+      [8.2, -3.2, 2.5, 1.1],
+      [-8.4, -3.8, 2.1, 0.2],
+      [1.8, 10.2, 2.4, -0.3],
+      [-3.4, -10.1, 2.2, 0.7],
+      [0.4, -4.7, 2.0, 0.1],
+    ];
+    const stainGeo = new THREE.PlaneGeometry(1, 1);
+    for (const [ox, oz, scale, rot] of oilSpots) {
+      const stain = new THREE.Mesh(stainGeo, oilMat);
+      stain.rotation.x = -Math.PI / 2;
+      stain.rotation.z = rot;
+      stain.scale.set(scale, scale * 0.78, 1);
+      stain.position.set(ox, deckY + 0.008, oz);
+      this.root.add(stain);
+    }
+  }
+
   private buildCentralBunker(): void {
     const bunkerGroup = new THREE.Group();
 
     const armorMat = new THREE.MeshStandardMaterial({
       map: this.textures.concrete,
-      color: 0x6b7785,
-      roughness: 0.62,
-      metalness: 0.45,
+      color: 0x8592a3,
+      roughness: 0.65,
+      metalness: 0.34,
     });
     const darkArmorMat = new THREE.MeshStandardMaterial({
       color: 0x1e2530,

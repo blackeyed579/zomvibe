@@ -76,9 +76,9 @@
         </div>
 
         <div class="difficulty-row" title="Select Zombie Swarm Difficulty">
-          <button class="diff-btn active" data-diff="normal" type="button" title="Normal (1.0x Score)">N</button>
-          <button class="diff-btn" data-diff="hard" type="button" title="Hard (1.75x Score)">H</button>
-          <button class="diff-btn ultra" data-diff="ultrahard" type="button" title="Ultra Hard (3.0x Score)">U</button>
+          <button class="diff-btn active" data-diff="normal" type="button" title="Normal (1.0x Score)">NORM</button>
+          <button class="diff-btn" data-diff="hard" type="button" title="Hard (1.75x Score)">HARD</button>
+          <button class="diff-btn ultra" data-diff="ultrahard" type="button" title="Ultra Hard (3.0x Score)">ULTRA</button>
         </div>
       </div>
 
@@ -170,7 +170,7 @@
           </div>
           <div class="shop-info">
             <div class="shop-name">Ammo Crate (+450 Rds)</div>
-            <div class="shop-desc">7.62mm smart-linked turret belts</div>
+            <div class="shop-desc">7.62mm linked turret ammo belts</div>
           </div>
           <div class="shop-cost">₿ <span id="cost-ammo">0.0150</span></div>
         </button>
@@ -183,8 +183,8 @@
             </svg>
           </div>
           <div class="shop-info">
-            <div class="shop-name" id="title-turret">Deploy AI Rifle Tower</div>
-            <div class="shop-desc" id="desc-turret">Mounts gun on perimeter bastion</div>
+            <div class="shop-name" id="title-turret">Deploy AI Rifle Tower (2/8)</div>
+            <div class="shop-desc" id="desc-turret">Mounts auto-turret on bastion</div>
           </div>
           <div class="shop-cost">₿ <span id="cost-turret">0.0280</span></div>
         </button>
@@ -211,7 +211,7 @@
           </div>
           <div class="shop-info">
             <div class="shop-name" id="title-solar">Solar Array Expansion</div>
-            <div class="shop-desc" id="desc-solar">+9.0 kW peak daylight generation</div>
+            <div class="shop-desc" id="desc-solar">+9.0 kW peak daylight output</div>
           </div>
           <div class="shop-cost">₿ <span id="cost-solar">0.0240</span></div>
         </button>
@@ -253,7 +253,7 @@
           </div>
           <div class="shop-info">
             <div class="shop-name">Nano-Weld Wall Repair</div>
-            <div class="shop-desc">Restores +300 Perimeter Integrity</div>
+            <div class="shop-desc">Restores +300 wall integrity</div>
           </div>
           <div class="shop-cost">₿ <span id="cost-repair">0.0200</span></div>
         </button>
@@ -289,6 +289,7 @@
             </svg>
             <span class="ability-cd-overlay hidden" id="cd-ability-napalm"></span>
             <span class="ability-cost">₿0.010</span>
+            <span class="ability-name">NAPALM</span>
           </button>
 
           <button
@@ -303,6 +304,7 @@
             </svg>
             <span class="ability-cd-overlay hidden" id="cd-ability-emp"></span>
             <span class="ability-cost">10 kWh</span>
+            <span class="ability-name">EMP</span>
           </button>
 
           <button
@@ -318,6 +320,7 @@
             </svg>
             <span class="ability-cd-overlay hidden" id="cd-ability-overclock"></span>
             <span class="ability-cost">8 kWh</span>
+            <span class="ability-name">OVRCLK</span>
           </button>
 
           <button
@@ -333,12 +336,17 @@
             </svg>
             <span class="ability-cd-overlay hidden" id="cd-ability-weld"></span>
             <span class="ability-cost">₿0.015</span>
+            <span class="ability-name">REPAIR</span>
           </button>
         </div>
 
         <div class="utility-pills">
           <button class="util-btn" id="btn-cam-reset" type="button" title="Reset Camera Angle">RESET CAM</button>
           <button class="util-btn" id="btn-audio-toggle" type="button" title="Toggle Synth SFX">SFX: ON</button>
+        </div>
+
+        <div class="tactical-hint-pill" id="tactical-hint-pill">
+          Click road: 🎯 Focus Fire / 💥 Shoot Barrels
         </div>
       </div>
     </div>

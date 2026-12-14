@@ -95,8 +95,8 @@ html {
   height: 44px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 10px;
+  gap: 6px;
+  padding: 0 8px;
   border-radius: 8px;
   white-space: nowrap;
 }
@@ -213,8 +213,8 @@ html {
 /* CENTER CLUSTER: DAY/NIGHT PILL + DIFFICULTY */
 .hud-center {
   border-radius: 999px;
-  padding: 0 8px 0 12px;
-  gap: 8px;
+  padding: 0 6px 0 10px;
+  gap: 6px;
   border-color: rgba(245, 158, 11, 0.28);
   flex-shrink: 0;
 }
@@ -240,14 +240,15 @@ html {
 }
 
 .diff-btn {
-  min-width: 24px;
+  min-width: 0;
   height: 24px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 0.64rem;
+  font-size: 0.6rem;
   font-weight: 800;
+  letter-spacing: 0.25px;
   padding: 0 6px;
   border-radius: 4px;
   cursor: pointer;
@@ -280,8 +281,8 @@ html {
 
 /* RIGHT CLUSTER: 3 INLINE RESOURCES + SHOP [B] + MENU */
 .hud-right {
-  gap: 6px;
-  padding: 0 8px;
+  gap: 5px;
+  padding: 0 7px;
   flex-shrink: 0;
 }
 
@@ -289,11 +290,11 @@ html {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   background: rgba(0, 0, 0, 0.34);
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 6px;
-  padding: 4px 8px;
+  padding: 4px 7px;
   overflow: hidden;
 }
 
@@ -521,19 +522,19 @@ html {
   position: fixed;
   top: 60px;
   right: 12px;
-  width: 304px;
+  width: 338px;
   max-height: calc(100vh - 74px);
   z-index: 10;
-  padding: 10px 11px;
+  padding: 9px 11px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   border-right: 2px solid rgba(245, 158, 11, 0.5);
   transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
 }
 
 #drone-shop.collapsed {
-  transform: translateX(340px);
+  transform: translateX(370px);
   opacity: 0;
   pointer-events: none;
 }
@@ -729,18 +730,20 @@ html {
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.18;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .shop-desc {
   font-size: 0.6rem;
   color: var(--text-muted);
   font-family: var(--font-mono);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .shop-cost {
@@ -892,7 +895,7 @@ html {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding-bottom: 6px;
+  padding-bottom: 24px;
 }
 
 .ability-btn {
@@ -964,7 +967,8 @@ html {
 }
 
 .ability-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.56;
+  filter: saturate(0.75);
   cursor: not-allowed;
   box-shadow: none;
 }
@@ -989,7 +993,7 @@ html {
 
 .ability-cost {
   position: absolute;
-  bottom: -8px;
+  bottom: -6px;
   left: 50%;
   transform: translateX(-50%);
   background: rgba(5, 10, 20, 0.94);
@@ -1001,6 +1005,43 @@ html {
   font-weight: 800;
   color: #e2e8f0;
   white-space: nowrap;
+}
+
+.ability-name {
+  position: absolute;
+  top: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  line-height: 1;
+  color: #e2e8f0;
+  background: rgba(5, 10, 20, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 4px;
+  padding: 2px 5px;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.ability-napalm .ability-name {
+  color: #fdba74;
+  border-color: rgba(249, 115, 22, 0.42);
+}
+.ability-emp .ability-name {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.42);
+}
+.ability-overclock .ability-name {
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.42);
+}
+.ability-weld .ability-name {
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.42);
 }
 
 .ability-btn.insufficient .ability-cost {
@@ -1026,7 +1067,25 @@ html {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding-bottom: 6px;
+  padding-bottom: 24px;
+}
+
+.tactical-hint-pill {
+  margin-bottom: 24px;
+  background: rgba(9, 14, 24, 0.66);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 600;
+  color: #94a3b8;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0.86;
 }
 
 .util-btn {
@@ -1651,6 +1710,18 @@ html {
   .brand-logo-compact .brand-name {
     display: none;
   }
+  .score-pill .score-lbl {
+    display: none;
+  }
+  .hud-center {
+    padding: 0 5px 0 8px;
+    gap: 4px;
+  }
+  .diff-btn {
+    padding: 0 4px;
+    font-size: 0.56rem;
+    height: 22px;
+  }
   .mini-hp-track {
     width: 38px;
   }
@@ -1665,7 +1736,10 @@ html {
     font-size: 0.56rem;
   }
   #drone-shop {
-    width: 286px;
+    width: 320px;
+  }
+  .tactical-hint-pill {
+    display: none;
   }
   .menu-current-grid,
   .levels-breakdown-grid {
@@ -1822,8 +1896,8 @@ html {
   }
 
   #ability-hotbar {
-    gap: 8px;
-    padding-bottom: 6px;
+    gap: 9px;
+    padding-bottom: 20px;
   }
 
   .ability-btn {
@@ -1845,10 +1919,18 @@ html {
   .ability-cost {
     font-size: 0.5rem;
     padding: 1px 5px;
-    bottom: -7px;
+    bottom: -6px;
   }
 
-  .utility-pills {
+  .ability-name {
+    top: calc(100% + 8px);
+    font-size: 0.5rem;
+    padding: 1px 4px;
+    letter-spacing: 0.3px;
+  }
+
+  .utility-pills,
+  .tactical-hint-pill {
     display: none;
   }
 

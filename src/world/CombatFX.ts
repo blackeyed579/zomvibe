@@ -73,6 +73,14 @@ interface LightningArc {
   maxLife: number;
 }
 
+interface MuzzleBurst {
+  group: THREE.Group;
+  coreMat: THREE.MeshBasicMaterial;
+  flareMat: THREE.MeshBasicMaterial;
+  life: number;
+  maxLife: number;
+}
+
 interface FloatingPopup {
   el: HTMLSpanElement;
   worldPos: THREE.Vector3;
@@ -98,7 +106,10 @@ export class CombatFX {
   private smokeGeo = new THREE.IcosahedronGeometry(0.18, 1);
   private decalGeo = new THREE.PlaneGeometry(1, 1);
   private flameGeo = new THREE.ConeGeometry(0.32, 1.15, 6);
-  private fireGlowGeo = new THREE.CircleGeometry(3.6, 20);
+  private fireGlowGeo = new THREE.CircleGeometry(4.6, 24);
+  private muzzleCoreGeo = new THREE.SphereGeometry(0.16, 8, 6);
+  private muzzleJetGeo = new THREE.ConeGeometry(0.17, 0.82, 6);
+  private muzzleSpikeGeo = new THREE.ConeGeometry(0.09, 0.58, 5);
 
   // Shared Materials
   private casingMat = new THREE.MeshStandardMaterial({
@@ -123,14 +134,16 @@ export class CombatFX {
   private decals: GroundDecal[] = [];
   private firePatches: FirePatch[] = [];
   private lightningArcs: LightningArc[] = [];
+  private muzzleBursts: MuzzleBurst[] = [];
   private popups: FloatingPopup[] = [];
 
   // Caps
   private static readonly MAX_TRACERS = 90;
   private static readonly MAX_CASINGS = 80;
-  private static readonly MAX_SMOKE = 110;
-  private static readonly MAX_DECALS = 90;
+  private static readonly MAX_SMOKE = 130;
+  private static readonly MAX_DECALS = 120;
   private static readonly MAX_FIRE_LIGHTS = 3;
+  private static readonly MAX_MUZZLE_BURSTS = 24;
   private static readonly MAX_POPUPS = 24;
 
   // Focus-Fire Ping Ring
@@ -175,6 +188,9 @@ export class CombatFX {
 
     // Shift flame cone pivot to base so scaling Y grows upward from ground
     this.flameGeo.translate(0, 0.55, 0);
+    // Shift muzzle flash cones to base so starburst & jet radiate outward from muzzle
+    this.muzzleJetGeo.translate(0, 0.41, 0);
+    this.muzzleSpikeGeo.translate(0, 0.29, 0);
 
     // Pre-generate procedural textures once
     this.bloodTextures = [
@@ -344,16 +360,16 @@ export class CombatFX {
 
     if (kind === 'blood') {
       // Irregular dark crimson/arterial central pool
-      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, size * 0.34);
-      grad.addColorStop(0, 'rgba(95, 8, 12, 0.94)');
-      grad.addColorStop(0.55, 'rgba(135, 14, 18, 0.82)');
-      grad.addColorStop(1, 'rgba(80, 6, 10, 0)');
+      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, size * 0.36);
+      grad.addColorStop(0, 'rgba(115, 8, 12, 0.97)');
+      grad.addColorStop(0.55, 'rgba(158, 16, 20, 0.88)');
+      grad.addColorStop(1, 'rgba(85, 6, 10, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
       const lobes = 16;
       for (let i = 0; i <= lobes; i++) {
         const a = (i / lobes) * Math.PI * 2;
-        const r = size * (0.16 + rand() * 0.14);
+        const r = size * (0.18 + rand() * 0.15);
         const px = cx + Math.cos(a) * r;
         const py = cy + Math.sin(a) * r;
         if (i === 0) ctx.moveTo(px, py);
@@ -363,13 +379,13 @@ export class CombatFX {
       ctx.fill();
 
       // Radial droplets & splatter streaks
-      for (let i = 0; i < 28; i++) {
+      for (let i = 0; i < 32; i++) {
         const angle = rand() * Math.PI * 2;
-        const dist = size * (0.14 + rand() * 0.31);
+        const dist = size * (0.14 + rand() * 0.33);
         const rx = cx + Math.cos(angle) * dist;
         const ry = cy + Math.sin(angle) * dist;
-        const radius = 3 + rand() * 11;
-        ctx.fillStyle = `rgba(${105 + Math.floor(rand() * 45)}, 10, 14, ${0.55 + rand() * 0.38})`;
+        const radius = 3.5 + rand() * 12;
+        ctx.fillStyle = `rgba(${120 + Math.floor(rand() * 50)}, 12, 16, ${0.65 + rand() * 0.32})`;
         ctx.beginPath();
         ctx.ellipse(rx, ry, radius * (0.7 + rand() * 0.7), radius * 0.65, angle, 0, Math.PI * 2);
         ctx.fill();
@@ -479,12 +495,12 @@ export class CombatFX {
     group.position.copy(mid);
     group.quaternion.copy(this.tmpQuat);
 
-    const baseRadius = thick ? 0.078 : 0.046;
+    const baseRadius = thick ? 0.145 : 0.095;
 
     const outerMat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
-      opacity: thick ? 0.82 : 0.7,
+      opacity: thick ? 0.92 : 0.86,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -494,17 +510,17 @@ export class CombatFX {
     const coreMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.95,
+      opacity: 1.0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const coreMesh = new THREE.Mesh(this.tracerGeo, coreMat);
-    coreMesh.scale.set(baseRadius * 0.42, len, baseRadius * 0.42);
+    coreMesh.scale.set(baseRadius * 0.5, len, baseRadius * 0.5);
 
     group.add(outerMesh, coreMesh);
     this.scene.add(group);
 
-    const maxLife = thick ? 0.11 : 0.09;
+    const maxLife = thick ? 0.14 : 0.115;
     this.tracers.push({
       group,
       outerMat,
@@ -522,6 +538,68 @@ export class CombatFX {
     this.scene.remove(t.group);
     t.outerMat.dispose();
     t.coreMat.dispose();
+  }
+
+  /**
+   * 3D Starburst Muzzle Flash oriented along the firing vector.
+   */
+  public spawnMuzzleBurst(pos: THREE.Vector3, dir: THREE.Vector3, colorHex: number): void {
+    if (this.muzzleBursts.length >= CombatFX.MAX_MUZZLE_BURSTS) {
+      const oldest = this.muzzleBursts.shift();
+      if (oldest) {
+        this.scene.remove(oldest.group);
+        oldest.coreMat.dispose();
+        oldest.flareMat.dispose();
+      }
+    }
+
+    const normDir = this.tmpVecA.copy(dir);
+    if (normDir.lengthSq() < 0.0001) normDir.set(0, 0, 1);
+    else normDir.normalize();
+
+    this.tmpQuat.setFromUnitVectors(UP_AXIS, normDir);
+    const group = new THREE.Group();
+    group.position.copy(pos);
+    group.quaternion.copy(this.tmpQuat);
+
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 1.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const flareMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.94,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    const core = new THREE.Mesh(this.muzzleCoreGeo, coreMat);
+    group.add(core);
+
+    const jet = new THREE.Mesh(this.muzzleJetGeo, flareMat);
+    group.add(jet);
+
+    const spinOffset = Math.random() * Math.PI * 0.5;
+    for (let i = 0; i < 4; i++) {
+      const spike = new THREE.Mesh(this.muzzleSpikeGeo, flareMat);
+      const angle = spinOffset + (i * Math.PI) / 2;
+      spike.rotation.y = angle;
+      spike.rotation.z = Math.PI * 0.42;
+      group.add(spike);
+    }
+
+    this.scene.add(group);
+    this.muzzleBursts.push({
+      group,
+      coreMat,
+      flareMat,
+      life: 0.075,
+      maxLife: 0.075,
+    });
   }
 
   public spawnShellCasing(pos: THREE.Vector3, rightDir: THREE.Vector3): void {
@@ -558,7 +636,7 @@ export class CombatFX {
     });
   }
 
-  public spawnSmokePuff(pos: THREE.Vector3, count = 2, scale = 1): void {
+  public spawnSmokePuff(pos: THREE.Vector3, count = 2, scale = 1, dark = false): void {
     for (let i = 0; i < count; i++) {
       if (this.smokePuffs.length >= CombatFX.MAX_SMOKE) {
         const oldest = this.smokePuffs.shift();
@@ -568,8 +646,8 @@ export class CombatFX {
         }
       }
 
-      const shade = 0xb8c4d4;
-      const initialOpacity = 0.28 + Math.random() * 0.12;
+      const shade = dark ? (i % 2 === 0 ? 0x1c1f26 : 0x2b303a) : 0xb8c4d4;
+      const initialOpacity = dark ? 0.48 + Math.random() * 0.16 : 0.34 + Math.random() * 0.14;
       const mat = new THREE.MeshBasicMaterial({
         color: shade,
         transparent: true,
@@ -579,25 +657,25 @@ export class CombatFX {
 
       const mesh = new THREE.Mesh(this.smokeGeo, mat);
       mesh.position.set(
-        pos.x + (Math.random() - 0.5) * 0.25 * scale,
-        pos.y + (Math.random() - 0.5) * 0.18 * scale,
-        pos.z + (Math.random() - 0.5) * 0.25 * scale
+        pos.x + (Math.random() - 0.5) * 0.32 * scale,
+        pos.y + (Math.random() - 0.5) * 0.2 * scale,
+        pos.z + (Math.random() - 0.5) * 0.32 * scale
       );
-      const startScale = (0.45 + Math.random() * 0.25) * scale;
+      const startScale = (0.48 + Math.random() * 0.28) * scale;
       mesh.scale.setScalar(startScale);
       this.scene.add(mesh);
 
-      const maxLife = 0.6 + Math.random() * 0.4;
+      const maxLife = dark ? 1.15 + Math.random() * 0.55 : 0.65 + Math.random() * 0.4;
       this.smokePuffs.push({
         mesh,
         mat,
         vel: new THREE.Vector3(
-          (Math.random() - 0.5) * 0.85 + 0.35,
-          0.95 + Math.random() * 0.85,
-          (Math.random() - 0.5) * 0.85 + 0.2
+          (Math.random() - 0.5) * (dark ? 1.1 : 0.85) + 0.35,
+          dark ? 1.85 + Math.random() * 1.45 : 1.05 + Math.random() * 0.85,
+          (Math.random() - 0.5) * (dark ? 1.1 : 0.85) + 0.2
         ),
         startScale,
-        endScale: startScale * (2.4 + Math.random() * 0.9),
+        endScale: startScale * (dark ? 2.9 + Math.random() * 1.1 : 2.4 + Math.random() * 0.9),
         initialOpacity,
         life: maxLife,
         maxLife,
@@ -621,7 +699,7 @@ export class CombatFX {
 
     const pool = kind === 'blood' ? this.bloodTextures : this.scorchTextures;
     const tex = pool[Math.floor(Math.random() * pool.length)];
-    const baseOpacity = kind === 'blood' ? 0.88 : 0.92;
+    const baseOpacity = 0.92;
 
     const mat = new THREE.MeshBasicMaterial({
       map: tex,
@@ -636,7 +714,8 @@ export class CombatFX {
     const mesh = new THREE.Mesh(this.decalGeo, mat);
     mesh.rotation.x = -Math.PI / 2;
     mesh.rotation.z = Math.random() * Math.PI * 2;
-    const size = (kind === 'scorch' ? 3.4 : 1.75) * scale * (0.85 + Math.random() * 0.35);
+    const baseSize = kind === 'scorch' ? 3.4 * 1.5 : 1.75 * 1.85;
+    const size = baseSize * scale * (0.85 + Math.random() * 0.35);
     mesh.scale.set(size, size, 1);
     mesh.position.set(x, 0.045, z);
 
@@ -645,21 +724,21 @@ export class CombatFX {
       mesh,
       mat,
       age: 0,
-      holdDuration: 22.0,
-      fadeDuration: 2.5,
+      holdDuration: 28.0,
+      fadeDuration: 3.0,
       baseOpacity,
     });
   }
 
-  public spawnFirePatch(x: number, z: number, duration = 6.5): void {
+  public spawnFirePatch(x: number, z: number, duration = 8.0): void {
     const group = new THREE.Group();
     group.position.set(x, 0, z);
 
-    // Glowing charred ember base
+    // Glowing charred ember carpet (radius 4.6m)
     const glowMat = new THREE.MeshBasicMaterial({
       map: this.fireGlowTexture,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.94,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -668,27 +747,28 @@ export class CombatFX {
     glowPlane.position.y = 0.055;
     group.add(glowPlane);
 
-    // Multi-layered flickering orange/yellow flame cones
+    // Multi-layered roaring orange/gold/crimson flame cones (14 tongues at 1.55x scale)
     const flames: FlameTongue[] = [];
-    const flameColors = [0xff5a1f, 0xf97316, 0xfbbf24, 0xfef08a];
-    const flameCount = 9;
+    const flameColors = [0xdc2626, 0xff5a1f, 0xf97316, 0xfbbf24, 0xfef08a];
+    const flameCount = 14;
+    const flameScaleMult = 1.55;
     for (let i = 0; i < flameCount; i++) {
-      const angle = (i / flameCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
-      const dist = i === 0 ? 0.15 : 0.7 + Math.random() * 2.1;
+      const angle = (i / flameCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+      const dist = i < 2 ? 0.25 + Math.random() * 0.35 : 0.8 + Math.random() * 3.1;
       const fx = Math.cos(angle) * dist;
       const fz = Math.sin(angle) * dist;
 
       const mat = new THREE.MeshBasicMaterial({
         color: flameColors[i % flameColors.length],
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.84,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
 
       const mesh = new THREE.Mesh(this.flameGeo, mat);
-      const baseScaleXZ = 0.75 + Math.random() * 0.85;
-      const baseScaleY = (i === 0 ? 1.55 : 0.95) + Math.random() * 0.85;
+      const baseScaleXZ = (0.75 + Math.random() * 0.85) * flameScaleMult;
+      const baseScaleY = ((i < 2 ? 1.55 : 0.95) + Math.random() * 0.85) * flameScaleMult;
       mesh.position.set(fx, 0.04, fz);
       mesh.scale.set(baseScaleXZ, baseScaleY, baseScaleXZ);
       group.add(mesh);
@@ -709,8 +789,8 @@ export class CombatFX {
     const activeLights = this.firePatches.reduce((acc, p) => acc + (p.light ? 1 : 0), 0);
     let light: THREE.PointLight | null = null;
     if (activeLights < CombatFX.MAX_FIRE_LIGHTS) {
-      light = new THREE.PointLight(0xff6b1a, 4.8, 17, 1.8);
-      light.position.set(0, 1.4, 0);
+      light = new THREE.PointLight(0xff6b1a, 5.6, 20, 1.7);
+      light.position.set(0, 1.8, 0);
       group.add(light);
     }
 
@@ -718,12 +798,12 @@ export class CombatFX {
     this.firePatches.push({
       x,
       z,
-      radius: 4.2,
+      radius: 4.6,
       group,
       glowMat,
       flames,
       light,
-      smokeCooldown: 0.05,
+      smokeCooldown: 0.03,
       age: 0,
       duration,
     });
@@ -733,7 +813,7 @@ export class CombatFX {
     return this.firePatches.map((p) => ({ x: p.x, z: p.z, radius: p.radius }));
   }
 
-  public spawnLightningArc(start: THREE.Vector3, end: THREE.Vector3): void {
+  public spawnLightningArc(start: THREE.Vector3, end: THREE.Vector3, life = 0.24): void {
     const segments = 10;
     const points: THREE.Vector3[] = [];
     const span = this.tmpVecA.subVectors(end, start);
@@ -745,7 +825,7 @@ export class CombatFX {
     const perpA = new THREE.Vector3(-dir.z, 0.25, dir.x).normalize();
     const perpB = new THREE.Vector3().crossVectors(dir, perpA).normalize();
 
-    const jitterAmp = Math.min(0.95, len * 0.14);
+    const jitterAmp = Math.min(1.15, len * 0.15);
     for (let i = 0; i <= segments; i++) {
       const t = i / segments;
       const pt = new THREE.Vector3().lerpVectors(start, end, t);
@@ -774,9 +854,9 @@ export class CombatFX {
         ? p.clone()
         : p.clone().add(
             new THREE.Vector3(
-              (Math.random() - 0.5) * 0.16,
-              (Math.random() - 0.5) * 0.16,
-              (Math.random() - 0.5) * 0.16
+              (Math.random() - 0.5) * 0.18,
+              (Math.random() - 0.5) * 0.18,
+              (Math.random() - 0.5) * 0.18
             )
           )
     );
@@ -784,7 +864,7 @@ export class CombatFX {
     const glowMat = new THREE.LineBasicMaterial({
       color: 0x22d3ee,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -796,9 +876,47 @@ export class CombatFX {
       glowLine,
       coreMat,
       glowMat,
-      life: 0.24,
-      maxLife: 0.24,
+      life,
+      maxLife: life,
     });
+  }
+
+  /**
+   * Fires an expanding electric shock lattice of 12 jagged cyan lightning bolts
+   * radiating across street chokepoints (r = 8m -> 26m) so EMP always crackles vividly.
+   */
+  public spawnEmpArcRing(origin = new THREE.Vector3(0, 3.4, 0)): void {
+    const boltCount = 12;
+    const innerPts: THREE.Vector3[] = [];
+    const midPts: THREE.Vector3[] = [];
+
+    for (let i = 0; i < boltCount; i++) {
+      const angle = (i / boltCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+
+      const inner = new THREE.Vector3(cos * 8.0, 1.65, sin * 8.0);
+      const mid = new THREE.Vector3(cos * 16.5, 0.95, sin * 16.5);
+      const outer = new THREE.Vector3(cos * 26.0, 0.45, sin * 26.0);
+
+      innerPts.push(inner);
+      midPts.push(mid);
+
+      // Radial jagged street bolt (8m -> 26m)
+      this.spawnLightningArc(inner, outer, 0.36);
+
+      // Spire feeder bolts on the 4 avenue axes
+      if (i % 3 === 0) {
+        this.spawnLightningArc(origin, inner, 0.34);
+      }
+    }
+
+    // Shock lattice cross-rings at r=8m and r=16.5m
+    for (let i = 0; i < boltCount; i++) {
+      const next = (i + 1) % boltCount;
+      this.spawnLightningArc(innerPts[i], innerPts[next], 0.3);
+      this.spawnLightningArc(midPts[i], midPts[next], 0.34);
+    }
   }
 
   public setFocusPing(x: number, z: number): void {
@@ -890,11 +1008,29 @@ export class CombatFX {
         continue;
       }
       const ratio = b.life / b.maxLife;
-      b.outerMat.opacity = ratio * 0.78;
-      b.coreMat.opacity = ratio * 0.98;
-      const r = b.baseRadius * (0.45 + 0.55 * ratio);
+      b.outerMat.opacity = ratio * 0.9;
+      b.coreMat.opacity = ratio * 1.0;
+      const r = b.baseRadius * (0.55 + 0.45 * ratio);
       b.outerMesh.scale.set(r, b.length, r);
-      b.coreMesh.scale.set(r * 0.42, b.length, r * 0.42);
+      b.coreMesh.scale.set(r * 0.5, b.length, r * 0.5);
+    }
+
+    // 1b. Update 3D Starburst Muzzle Flashes
+    for (let i = this.muzzleBursts.length - 1; i >= 0; i--) {
+      const mb = this.muzzleBursts[i];
+      mb.life -= clampedDt;
+      if (mb.life <= 0) {
+        this.scene.remove(mb.group);
+        mb.coreMat.dispose();
+        mb.flareMat.dispose();
+        this.muzzleBursts.splice(i, 1);
+        continue;
+      }
+      const ratio = mb.life / mb.maxLife;
+      const pulseScale = 0.85 + (1 - ratio) * 0.65;
+      mb.group.scale.setScalar(pulseScale);
+      mb.coreMat.opacity = ratio;
+      mb.flareMat.opacity = ratio * 0.94;
     }
 
     // 2. Update Spinning Brass Shell Casings
@@ -999,14 +1135,14 @@ export class CombatFX {
       }
 
       fp.smokeCooldown -= clampedDt;
-      if (fp.smokeCooldown <= 0 && fade > 0.3) {
-        fp.smokeCooldown = 0.22 + Math.random() * 0.14;
+      if (fp.smokeCooldown <= 0 && fade > 0.2) {
+        fp.smokeCooldown = 0.11 + Math.random() * 0.08;
         this.tmpVecA.set(
-          fp.x + (Math.random() - 0.5) * 3.0,
-          0.95,
-          fp.z + (Math.random() - 0.5) * 3.0
+          fp.x + (Math.random() - 0.5) * 3.4,
+          1.15,
+          fp.z + (Math.random() - 0.5) * 3.4
         );
-        this.spawnSmokePuff(this.tmpVecA, 1, 1.35);
+        this.spawnSmokePuff(this.tmpVecA, 2, 1.85, true);
       }
     }
 

@@ -4,9 +4,15 @@ import { ProceduralTextures } from './ProceduralTextures';
 interface StreetLightRig {
   bulbMat: THREE.MeshBasicMaterial;
   coneMat: THREE.ShaderMaterial;
+  coneMesh: THREE.Mesh;
   poolMat: THREE.MeshBasicMaterial;
+  poolMesh: THREE.Mesh;
   pointLight?: THREE.PointLight;
   baseIntensity: number;
+  baseConeOpacity: number;
+  basePoolOpacity: number;
+  unlitBulbHex: number;
+  litBulbHex: number;
   flickerSeed: number;
   isFaulty: boolean;
 }
@@ -33,7 +39,12 @@ interface FireEmitter {
 interface SearchlightRig {
   turretPivot: THREE.Group;
   coneMat: THREE.ShaderMaterial;
+  coneMesh: THREE.Mesh;
+  poolMat: THREE.MeshBasicMaterial;
+  poolMesh: THREE.Mesh;
   bulbMat: THREE.MeshBasicMaterial;
+  sx: number;
+  sz: number;
   baseYaw: number;
   sweepArc: number;
   speed: number;
@@ -52,7 +63,8 @@ export class CityEnvironment {
   private textures: ProceduralTextures;
   private streetLights: StreetLightRig[] = [];
   private hazardLights: THREE.Mesh[] = [];
-  private windowMats: THREE.MeshBasicMaterial[] = [];
+  private buildingWallMats: THREE.MeshStandardMaterial[] = [];
+  private signMats: THREE.MeshBasicMaterial[] = [];
   private fireEmitters: FireEmitter[] = [];
   private searchlights: SearchlightRig[] = [];
   private barrelBeaconMats: THREE.MeshBasicMaterial[] = [];
@@ -95,8 +107,8 @@ export class CityEnvironment {
         varying vec3 vNormal;
         varying vec3 vViewDir;
         void main() {
-          float fresnel = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 1.7);
-          float vFade = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+          float fresnel = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 2.8);
+          float vFade = pow(smoothstep(0.0, 0.58, vUv.y), 1.8) * smoothstep(1.0, 0.85, vUv.y);
           gl_FragColor = vec4(uColor, opacity * fresnel * vFade);
         }
       `,
@@ -217,6 +229,33 @@ export class CityEnvironment {
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 128, 34);
     const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createAwningTexture(stripeA: string, stripeB: string): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    const stripeW = 16;
+    for (let x = 0; x < size; x += stripeW * 2) {
+      ctx.fillStyle = stripeA;
+      ctx.fillRect(x, 0, stripeW, size);
+      ctx.fillStyle = stripeB;
+      ctx.fillRect(x + stripeW, 0, stripeW, size);
+    }
+    // Weathered grime & dirt along awning edge
+    const grad = ctx.createLinearGradient(0, 0, 0, size);
+    grad.addColorStop(0, 'rgba(12, 14, 18, 0.35)');
+    grad.addColorStop(0.7, 'rgba(0, 0, 0, 0.05)');
+    grad.addColorStop(1, 'rgba(12, 14, 18, 0.45)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.repeat.set(3, 1);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
@@ -394,7 +433,108 @@ export class CityEnvironment {
       addBarbedWireFence(roadGroup, -5.6, 23.4, -0.22);
       addBarbedWireFence(roadGroup, 5.6, 23.4, 0.22);
 
+      // Gritty survival storytelling: scattered traffic cones, overturned wooden pallets, crates & parade debris
+      this.addAvenueSurvivalDebris(roadGroup, i);
+
       this.root.add(roadGroup);
+    }
+  }
+
+  private addAvenueSurvivalDebris(roadGroup: THREE.Group, avenueIdx: number): void {
+    const coneOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.55 });
+    const coneBandMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45 });
+    const rubberMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.92 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7a5432, roughness: 0.92 });
+    const woodDarkMat = new THREE.MeshStandardMaterial({ color: 0x5c3e24, roughness: 0.94 });
+    const crateOliveMat = new THREE.MeshStandardMaterial({ color: 0x4b593c, roughness: 0.84 });
+
+    const coneBodyGeo = new THREE.ConeGeometry(0.17, 0.54, 8);
+    const coneBandGeo = new THREE.CylinderGeometry(0.088, 0.125, 0.13, 8);
+    const coneBaseGeo = new THREE.BoxGeometry(0.36, 0.045, 0.36);
+
+    const addTrafficCone = (x: number, z: number, tipped: boolean, yaw: number) => {
+      const cGroup = new THREE.Group();
+      cGroup.position.set(x, tipped ? 0.17 : 0.03, z);
+      cGroup.rotation.y = yaw;
+      if (tipped) {
+        cGroup.rotation.z = Math.PI * 0.44;
+      }
+      const base = new THREE.Mesh(coneBaseGeo, rubberMat);
+      base.position.y = 0.022;
+      base.castShadow = true;
+      const body = new THREE.Mesh(coneBodyGeo, coneOrangeMat);
+      body.position.y = 0.29;
+      body.castShadow = true;
+      const band = new THREE.Mesh(coneBandGeo, coneBandMat);
+      band.position.y = 0.34;
+      cGroup.add(base, body, band);
+      roadGroup.add(cGroup);
+    };
+
+    // Traffic cones around crosswalk & barriers (mix of upright & knocked over)
+    addTrafficCone(-2.7, 19.8, false, 0.2);
+    addTrafficCone(2.6, 20.3, true, 0.8 + avenueIdx * 0.5);
+    addTrafficCone(-1.8, 22.8, true, -0.6 + avenueIdx * 0.3);
+    addTrafficCone(3.4, 24.4, false, -0.4);
+    addTrafficCone(-4.1, 26.2, false, 0.1);
+
+    // Overturned / leaning wooden pallets & supply crates along avenue edges
+    const plankGeo = new THREE.BoxGeometry(1.1, 0.038, 0.16);
+    const runnerGeo = new THREE.BoxGeometry(0.08, 0.075, 1.0);
+    const buildPallet = (x: number, y: number, z: number, rotX: number, rotY: number, rotZ: number) => {
+      const pGroup = new THREE.Group();
+      pGroup.position.set(x, y, z);
+      pGroup.rotation.set(rotX, rotY, rotZ);
+      for (const rx of [-0.42, 0, 0.42]) {
+        const r = new THREE.Mesh(runnerGeo, woodDarkMat);
+        r.position.set(rx, 0.038, 0);
+        r.castShadow = true;
+        pGroup.add(r);
+      }
+      for (let s = -2; s <= 2; s++) {
+        const p = new THREE.Mesh(plankGeo, woodMat);
+        p.position.set(0, 0.095, s * 0.21);
+        p.castShadow = true;
+        pGroup.add(p);
+      }
+      roadGroup.add(pGroup);
+    };
+
+    buildPallet(-3.6, 0.36, 20.5, 0.28, 0.45, 0.72); // Leaning/overturned against barrier
+    buildPallet(4.2, 0.04, 25.4, 0, -0.35 + avenueIdx * 0.2, 0.05); // Lying askew on sidewalk/curb
+
+    const crateGeo = new THREE.BoxGeometry(0.62, 0.52, 0.62);
+    const crate1 = new THREE.Mesh(crateGeo, crateOliveMat);
+    crate1.position.set(4.15, 0.38, 25.3);
+    crate1.rotation.set(0.04, 0.4, -0.06);
+    crate1.castShadow = true;
+    roadGroup.add(crate1);
+
+    const crate2 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.4, 0.48), woodMat);
+    crate2.position.set(-4.35, 0.28, 23.8);
+    crate2.rotation.y = -0.32;
+    crate2.castShadow = true;
+    roadGroup.add(crate2);
+
+    // Parade / evacuation debris (scattered paper flyers, cardboard scraps & cinderblocks)
+    const scrapGeo = new THREE.PlaneGeometry(0.32, 0.22);
+    const paperColors = [0xe2e8f0, 0xfef08a, 0xfca5a5, 0xa8a29e];
+    for (let s = 0; s < 10; s++) {
+      const sMat = new THREE.MeshStandardMaterial({
+        color: paperColors[(s + avenueIdx) % paperColors.length],
+        roughness: 0.95,
+        side: THREE.DoubleSide,
+      });
+      const scrap = new THREE.Mesh(scrapGeo, sMat);
+      scrap.rotation.x = -Math.PI / 2;
+      scrap.rotation.z = (s * 1.1 + avenueIdx) % Math.PI;
+      scrap.position.set(
+        Math.sin(s * 2.3 + avenueIdx) * 3.1,
+        0.041 + (s % 3) * 0.002,
+        16.8 + (s % 5) * 2.1
+      );
+      scrap.scale.set(0.75 + (s % 3) * 0.25, 0.7 + ((s + 1) % 2) * 0.3, 1);
+      roadGroup.add(scrap);
     }
   }
 
@@ -414,10 +554,9 @@ export class CityEnvironment {
     const armGeo = new THREE.BoxGeometry(0.12, 0.12, 1.85);
     const lampBoxGeo = new THREE.BoxGeometry(0.52, 0.16, 0.85);
     const bulbGeo = new THREE.BoxGeometry(0.42, 0.08, 0.68);
-    const coneGeo = new THREE.ConeGeometry(4.4, 6.1, 18, 1, true);
-    const poolGeo = new THREE.CircleGeometry(5.2, 24);
+    const coneGeo = new THREE.ConeGeometry(4.4, 6.1, 28, 1, true);
 
-    // Place 4 streetlamps along each of the 4 avenues (16 total city streetlamps!)
+    // Place 3 streetlamps along each of the 4 avenues (12 total city streetlamps!)
     const distances = [19.5, 30.5, 42.0];
 
     for (let i = 0; i < 4; i++) {
@@ -448,36 +587,40 @@ export class CityEnvironment {
         housing.position.set(inwardDir * 1.65, 6.02, 0);
         lampUnit.add(housing);
 
-        // Glowing warm sodium-amber bulb
-        const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+        // Sodium-amber bulb (unlit slate in daylight, warm sodium glow at night)
+        const bulbMat = new THREE.MeshBasicMaterial({ color: 0x475569 });
         const bulb = new THREE.Mesh(bulbGeo, bulbMat);
         bulb.position.set(inwardDir * 1.65, 5.92, 0);
         lampUnit.add(bulb);
 
-        // Soft volumetric golden light cone beaming onto the street (Fresnel + vertical shader fade)
-        const coneMat = this.createVolumetricConeMaterial(0xfef08a, 0.28);
+        // Ultra-soft volumetric light haze (opacity <= 0.045, off in daylight)
+        const baseConeOpacity = 0.042;
+        const coneMat = this.createVolumetricConeMaterial(0xfef08a, 0.0);
         const cone = new THREE.Mesh(coneGeo, coneMat);
         cone.position.set(inwardDir * 1.65, 2.95, 0);
+        cone.visible = false;
         lampUnit.add(cone);
 
-        // Soft radial-gradient illuminated pool on the asphalt (no hard vector edges!)
+        // Boosted soft radial-gradient illuminated pool on the asphalt
+        const basePoolOpacity = 0.78;
         const poolMat = new THREE.MeshBasicMaterial({
           map: this.textures.softLightPool,
           color: 0xffe49e,
           transparent: true,
-          opacity: 0.55,
+          opacity: 0.0,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         });
-        const pool = new THREE.Mesh(new THREE.PlaneGeometry(13.5, 13.5), poolMat);
+        const pool = new THREE.Mesh(new THREE.PlaneGeometry(15.0, 15.0), poolMat);
         pool.rotation.x = -Math.PI / 2;
         pool.position.set(inwardDir * 1.65, 0.055, 0);
+        pool.visible = false;
         lampUnit.add(pool);
 
-        // Real warm PointLight on the 2 closest streetlamps per avenue (dimmer & moodier)
+        // Real warm PointLight on the 2 closest streetlamps per avenue (off during daylight)
         let pointLight: THREE.PointLight | undefined;
         if (idx < 2) {
-          pointLight = new THREE.PointLight(0xffcb78, 1.75, 21, 1.5);
+          pointLight = new THREE.PointLight(0xffcb78, 0.0, 23, 1.45);
           pointLight.position.set(inwardDir * 1.65, 5.4, 0);
           lampUnit.add(pointLight);
         }
@@ -486,9 +629,15 @@ export class CityEnvironment {
         this.streetLights.push({
           bulbMat,
           coneMat,
+          coneMesh: cone,
           poolMat,
+          poolMesh: pool,
           pointLight,
-          baseIntensity: 1.75,
+          baseIntensity: 2.1,
+          baseConeOpacity,
+          basePoolOpacity,
+          unlitBulbHex: 0x475569,
+          litBulbHex: 0xf2c96b,
           flickerSeed: i * 11.3 + idx * 5.7,
           isFaulty: (i + idx) % 2 === 1, // Half of the city streetlamps have realistic dying electrical flicker!
         });
@@ -498,9 +647,123 @@ export class CityEnvironment {
     }
   }
 
+  private createPortableGenerator(): THREE.Group {
+    const gen = new THREE.Group();
+
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.75 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.6 });
+    const tankRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.38, metalness: 0.35 });
+    const tankYellowMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.42, metalness: 0.25 });
+    const mufflerMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.72, metalness: 0.55 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.88 });
+    const panelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.4 });
+    const gaugeMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+    const switchMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const socketMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+    // Skid base & vibration pads / wheels
+    const skid = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.05, 0.58), frameMat);
+    skid.position.y = 0.08;
+    skid.castShadow = true;
+    gen.add(skid);
+
+    const wheelGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.06, 10);
+    wheelGeo.rotateX(Math.PI / 2);
+    for (const wz of [-0.28, 0.28]) {
+      const wheel = new THREE.Mesh(wheelGeo, mufflerMat);
+      wheel.position.set(-0.36, 0.085, wz);
+      gen.add(wheel);
+    }
+
+    // Dark steel tubular roll-cage frame (4 uprights, 4 top rails, 4 bottom rails)
+    const postGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.58, 6);
+    for (const cx of [-0.4, 0.4]) {
+      for (const cz of [-0.26, 0.26]) {
+        const post = new THREE.Mesh(postGeo, frameMat);
+        post.position.set(cx, 0.37, cz);
+        post.castShadow = true;
+        gen.add(post);
+      }
+    }
+    const longRailGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.82, 6);
+    longRailGeo.rotateZ(Math.PI / 2);
+    const shortRailGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.54, 6);
+    shortRailGeo.rotateX(Math.PI / 2);
+    for (const ry of [0.1, 0.65]) {
+      for (const cz of [-0.26, 0.26]) {
+        const lr = new THREE.Mesh(longRailGeo, frameMat);
+        lr.position.set(0, ry, cz);
+        gen.add(lr);
+      }
+      for (const cx of [-0.4, 0.4]) {
+        const sr = new THREE.Mesh(shortRailGeo, frameMat);
+        sr.position.set(cx, ry, 0);
+        gen.add(sr);
+      }
+    }
+
+    // Engine block & alternator drum inside cage
+    const engine = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.36), ironMat);
+    engine.position.set(-0.1, 0.25, 0);
+    engine.castShadow = true;
+    gen.add(engine);
+
+    const alternator = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.24, 10), ironMat);
+    alternator.rotation.z = Math.PI / 2;
+    alternator.position.set(0.18, 0.24, 0);
+    gen.add(alternator);
+
+    // Top yellow/red diesel fuel tank + chrome filler cap
+    const tank = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.16, 0.44), tankRedMat);
+    tank.position.set(-0.04, 0.53, 0);
+    tank.castShadow = true;
+    gen.add(tank);
+
+    const tankTrim = new THREE.Mesh(new THREE.BoxGeometry(0.59, 0.055, 0.45), tankYellowMat);
+    tankTrim.position.set(-0.04, 0.47, 0);
+    gen.add(tankTrim);
+
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.035, 8), chromeMat);
+    cap.position.set(-0.18, 0.625, 0.1);
+    gen.add(cap);
+
+    // Black cylindrical exhaust muffler + angled exhaust pipe
+    const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.26, 10), mufflerMat);
+    muffler.rotation.x = Math.PI / 2;
+    muffler.position.set(-0.28, 0.38, -0.18);
+    gen.add(muffler);
+
+    const tailpipe = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.22, 8), mufflerMat);
+    tailpipe.position.set(-0.34, 0.49, -0.28);
+    tailpipe.rotation.set(-0.45, 0, 0.25);
+    gen.add(tailpipe);
+
+    // Control gauge face on the front end-plate
+    const controlBox = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.42), panelMat);
+    controlBox.position.set(0.37, 0.32, 0);
+    gen.add(controlBox);
+
+    const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.02, 12), gaugeMat);
+    dial.rotation.z = Math.PI / 2;
+    dial.position.set(0.4, 0.4, -0.09);
+    gen.add(dial);
+
+    const killSwitch = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.045, 0.045), switchMat);
+    killSwitch.position.set(0.4, 0.41, 0.08);
+    gen.add(killSwitch);
+
+    for (const sz of [-0.08, 0.08]) {
+      const socket = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.065, 0.065), socketMat);
+      socket.position.set(0.4, 0.25, sz);
+      gen.add(socket);
+    }
+
+    return gen;
+  }
+
   private buildPerimeterTripodFloodlights(): void {
-    // Yellow portable survival tripod floodlights (inspired by the reference image!)
-    // Placed right outside the 4 diagonal corners of the perimeter wall aiming outward
+    // Yellow portable survival tripod floodlights positioned near the 4 avenues,
+    // aiming cleanly downward onto each avenue approach & crosswalk kill-zone
     const yellowMat = new THREE.MeshStandardMaterial({
       color: 0xeab308,
       roughness: 0.4,
@@ -511,24 +774,23 @@ export class CityEnvironment {
       roughness: 0.5,
       metalness: 0.6,
     });
-    const genMat = new THREE.MeshStandardMaterial({
-      color: 0xdc2626,
-      roughness: 0.5,
-      metalness: 0.35,
-    });
 
     const legGeo = new THREE.CylinderGeometry(0.04, 0.05, 2.8, 6);
     const headGeo = new THREE.BoxGeometry(0.9, 0.55, 0.22);
     const panelGeo = new THREE.PlaneGeometry(0.78, 0.44);
-    const coneGeo = new THREE.ConeGeometry(4.2, 8.5, 16, 1, true);
-    const poolGeo = new THREE.CircleGeometry(4.8, 20);
+    // Apex at origin extending +8.2m along +Z so beam originates right at the halogen face
+    const coneGeo = new THREE.ConeGeometry(3.8, 8.2, 28, 1, true);
+    coneGeo.translate(0, -4.1, 0);
+    coneGeo.rotateX(-Math.PI / 2);
 
     for (let i = 0; i < 4; i++) {
-      const angle = (i * Math.PI) / 2 + Math.PI / 4;
-      const dist = 15.6;
+      const aveAngle = (i * Math.PI) / 2;
+      const posAngle = aveAngle + 0.31;
+      const dist = 15.4;
       const tripod = new THREE.Group();
-      tripod.position.set(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
-      tripod.lookAt(Math.cos(angle) * 35, 0, Math.sin(angle) * 35);
+      tripod.position.set(Math.cos(posAngle) * dist, 0, Math.sin(posAngle) * dist);
+      // Aim cleanly down the corresponding main avenue approach
+      tripod.lookAt(Math.cos(aveAngle) * 23, 0, Math.sin(aveAngle) * 23);
 
       // 3 Yellow tripod legs
       for (let l = 0; l < 3; l++) {
@@ -540,55 +802,73 @@ export class CityEnvironment {
         tripod.add(leg);
       }
 
-      // Small red portable generator next to the tripod
-      const gen = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.58, 0.55), genMat);
-      gen.position.set(0.85, 0.29, -0.2);
-      gen.castShadow = true;
+      // Detailed portable diesel generator beside the tripod + connecting power cable
+      const gen = this.createPortableGenerator();
+      gen.position.set(0.92, 0, -0.32);
+      gen.rotation.y = -0.35;
       tripod.add(gen);
 
-      // Halogen work-light head
+      const cord = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.02, 0.02, 0.9, 5),
+        darkMat
+      );
+      cord.rotation.z = Math.PI / 2;
+      cord.rotation.y = 0.35;
+      cord.position.set(0.45, 0.025, -0.15);
+      tripod.add(cord);
+
+      // Halogen work-light head tilted downward onto the avenue asphalt
       const head = new THREE.Mesh(headGeo, darkMat);
       head.position.set(0, 2.85, 0);
-      head.rotation.x = 0.35;
+      head.rotation.x = 0.36;
       tripod.add(head);
 
-      const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
+      const bulbMat = new THREE.MeshBasicMaterial({ color: 0x64748b });
       const panel = new THREE.Mesh(panelGeo, bulbMat);
       panel.position.set(0, 0, 0.12);
       head.add(panel);
 
-      // Forward-angled soft volumetric warm beam cone (Fresnel + vertical shader fade)
-      const coneMat = this.createVolumetricConeMaterial(0xfef3c7, 0.32);
+      // Ultra-soft feathered beam cone attached directly to head (opacity <= 0.055)
+      const baseConeOpacity = 0.052;
+      const coneMat = this.createVolumetricConeMaterial(0xfef3c7, 0.0);
       const cone = new THREE.Mesh(coneGeo, coneMat);
-      cone.rotation.x = -Math.PI * 0.36;
-      cone.position.set(0, 1.45, 3.8);
-      tripod.add(cone);
+      cone.position.set(0, 0, 0.14);
+      cone.visible = false;
+      head.add(cone);
 
-      // Soft radial spotlight pool in front of the tripod
+      // Boosted soft radial spotlight pool right where beam hits the avenue approach
+      const basePoolOpacity = 0.86;
       const poolMat = new THREE.MeshBasicMaterial({
         map: this.textures.softLightPool,
         color: 0xffeba8,
         transparent: true,
-        opacity: 0.6,
+        opacity: 0.0,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
-      const pool = new THREE.Mesh(new THREE.PlaneGeometry(12.5, 12.5), poolMat);
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 14.0), poolMat);
       pool.rotation.x = -Math.PI / 2;
-      pool.position.set(0, 0.06, 5.2);
+      pool.position.set(0, 0.06, 6.8);
+      pool.visible = false;
       tripod.add(pool);
 
-      const pointLight = new THREE.PointLight(0xffd68a, 2.05, 19, 1.45);
-      pointLight.position.set(0, 3.2, 3.5);
+      const pointLight = new THREE.PointLight(0xffd68a, 0.0, 21, 1.4);
+      pointLight.position.set(0, 3.2, 5.2);
       tripod.add(pointLight);
 
       this.root.add(tripod);
       this.streetLights.push({
         bulbMat,
         coneMat,
+        coneMesh: cone,
         poolMat,
+        poolMesh: pool,
         pointLight,
-        baseIntensity: 2.05,
+        baseIntensity: 2.35,
+        baseConeOpacity,
+        basePoolOpacity,
+        unlitBulbHex: 0x64748b,
+        litBulbHex: 0xfffbeb,
         flickerSeed: 37.5 + i * 9.1,
         isFaulty: i % 2 === 0, // Subtle generator stutter on half the work floodlights
       });
@@ -596,7 +876,8 @@ export class CityEnvironment {
   }
 
   private buildCitadelSearchlights(): void {
-    // 2 Rotating warm-white volumetric searchlight beams mounted on opposite perimeter corners
+    // 2 Rotating warm-white searchlights mounted on opposite perimeter corners,
+    // pitched downward so beams land cleanly on the 4 avenue approaches
     const towerMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       roughness: 0.45,
@@ -613,9 +894,9 @@ export class CityEnvironment {
     drumGeo.rotateX(Math.PI / 2);
     const lensGeo = new THREE.CircleGeometry(0.36, 12);
 
-    // Cone apex at origin extending +28m along +Z
-    const searchConeGeo = new THREE.ConeGeometry(4.2, 28, 22, 1, true);
-    searchConeGeo.translate(0, -14, 0);
+    // Cone apex at origin extending +15.5m along +Z (lands cleanly on asphalt with 0.235 downward pitch)
+    const searchConeGeo = new THREE.ConeGeometry(3.1, 15.5, 28, 1, true);
+    searchConeGeo.translate(0, -7.75, 0);
     searchConeGeo.rotateX(-Math.PI / 2);
 
     const configs = [
@@ -643,30 +924,50 @@ export class CityEnvironment {
       mount.add(turretPivot);
 
       const head = new THREE.Group();
-      head.rotation.x = 0.13;
+      head.rotation.x = 0.235;
       turretPivot.add(head);
 
       const drum = new THREE.Mesh(drumGeo, housingMat);
       drum.castShadow = true;
       head.add(drum);
 
-      const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+      const bulbMat = new THREE.MeshBasicMaterial({ color: 0x64748b });
       const lens = new THREE.Mesh(lensGeo, bulbMat);
       lens.position.z = 0.47;
       head.add(lens);
 
-      const coneMat = this.createVolumetricConeMaterial(0xf5f7ff, 0.22);
+      const coneMat = this.createVolumetricConeMaterial(0xf5f7ff, 0.0);
       const cone = new THREE.Mesh(searchConeGeo, coneMat);
       cone.position.z = 0.45;
+      cone.visible = false;
       head.add(cone);
+
+      const poolMat = new THREE.MeshBasicMaterial({
+        map: this.textures.softLightPool,
+        color: 0xeef2ff,
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const poolMesh = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 11.5), poolMat);
+      poolMesh.rotation.x = -Math.PI / 2;
+      poolMesh.position.set(sx, 0.062, sz);
+      poolMesh.visible = false;
+      this.root.add(poolMesh);
 
       this.root.add(mount);
       this.searchlights.push({
         turretPivot,
         coneMat,
+        coneMesh: cone,
+        poolMat,
+        poolMesh,
         bulbMat,
+        sx,
+        sz,
         baseYaw,
-        sweepArc: 0.85,
+        sweepArc: 0.55,
         speed: cfg.speed,
         phase: cfg.phase,
       });
@@ -729,6 +1030,14 @@ export class CityEnvironment {
     ];
 
     const rubbleGeo = new THREE.DodecahedronGeometry(0.65, 0);
+    const roofWirePostGeo = new THREE.CylinderGeometry(0.025, 0.03, 0.52, 5);
+    const roofCoilGeo = new THREE.TorusGeometry(0.18, 0.016, 4, 10);
+    const wireSteelMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.55,
+      metalness: 0.72,
+    });
+    const awningBracketGeo = new THREE.BoxGeometry(0.08, 0.08, 1.35);
 
     for (const cfg of buildingConfigs) {
       const bGroup = new THREE.Group();
@@ -742,8 +1051,9 @@ export class CityEnvironment {
         metalness: 0.08,
         emissiveMap: cfg.tex,
         emissive: new THREE.Color(0xffe6a3),
-        emissiveIntensity: 0.22,
+        emissiveIntensity: 0.0,
       });
+      this.buildingWallMats.push(wallMat);
 
       // Main 1-storey damaged storefront shell
       const body = new THREE.Mesh(
@@ -796,16 +1106,83 @@ export class CityEnvironment {
         bGroup.add(chunk);
       }
 
-      // Slightly crooked/damaged Neon Rooftop Sign facing inward toward the compound
+      // Slightly crooked/damaged Neon Rooftop Sign + Storefront Awning Canopy + Barbed-Wire Roof Trim
       if (cfg.sign) {
+        const frontDir = cfg.z < 0 ? 1 : -1;
+        const frontEdgeZ = frontDir * (cfg.d / 2);
+
         const signTex = this.createNeonSignTexture(cfg.sign.text, cfg.sign.color);
-        const signMat = new THREE.MeshBasicMaterial({ map: signTex });
-        this.windowMats.push(signMat);
+        const signMat = new THREE.MeshBasicMaterial({ map: signTex, color: 0x6b7280 });
+        this.signMats.push(signMat);
         const sign = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.25, 0.24), signMat);
-        sign.position.set(0, cfg.h + 0.78, cfg.z < 0 ? cfg.d / 2 - 0.25 : -cfg.d / 2 + 0.25);
+        sign.position.set(0, cfg.h + 0.78, frontEdgeZ - frontDir * 0.25);
         sign.rotation.z = cfg.x < 0 ? -0.07 : 0.06; // slightly crooked from damage!
         if (cfg.z > 0) sign.rotation.y = Math.PI;
         bGroup.add(sign);
+
+        // Striped weathered fabric storefront awning canopy
+        const awningPalettes: Record<string, [string, string]> = {
+          HARDWARE: ['#b45309', '#374151'],
+          '24H DINER': ['#991b1b', '#d6d3d1'],
+          'ZOM-MART': ['#0e7490', '#334155'],
+          'POWER CO': ['#ca8a04', '#1f2937'],
+        };
+        const [stripeA, stripeB] = awningPalettes[cfg.sign.text] ?? ['#475569', '#1e293b'];
+        const awningMat = new THREE.MeshStandardMaterial({
+          map: this.createAwningTexture(stripeA, stripeB),
+          roughness: 0.88,
+          metalness: 0.05,
+        });
+        const awningW = cfg.w * 0.74;
+        const awningPivot = new THREE.Group();
+        awningPivot.position.set(0, cfg.h * 0.68, frontEdgeZ);
+        awningPivot.rotation.x = frontDir * 0.34;
+
+        const canopy = new THREE.Mesh(new THREE.BoxGeometry(awningW, 0.07, 1.45), awningMat);
+        canopy.position.set(0, 0, frontDir * 0.72);
+        canopy.castShadow = true;
+        canopy.receiveShadow = true;
+        awningPivot.add(canopy);
+
+        const valance = new THREE.Mesh(new THREE.BoxGeometry(awningW, 0.22, 0.05), awningMat);
+        valance.position.set(0, -0.11, frontDir * 1.42);
+        valance.rotation.x = -frontDir * 0.34;
+        awningPivot.add(valance);
+
+        for (const bx of [-awningW * 0.44, awningW * 0.44]) {
+          const bracket = new THREE.Mesh(awningBracketGeo, wireSteelMat);
+          bracket.position.set(bx, -0.06, frontDir * 0.66);
+          awningPivot.add(bracket);
+        }
+        bGroup.add(awningPivot);
+
+        // Barbed-wire trim along the front roofline parapet
+        const wireSpan = cfg.w * 0.92;
+        const wireStrandGeo = new THREE.CylinderGeometry(0.012, 0.012, wireSpan, 4);
+        wireStrandGeo.rotateZ(Math.PI / 2);
+
+        const postCount = 5;
+        for (let p = 0; p < postCount; p++) {
+          const px = -wireSpan / 2 + (p / (postCount - 1)) * wireSpan;
+          const post = new THREE.Mesh(roofWirePostGeo, wireSteelMat);
+          post.position.set(px, cfg.h + 0.24, frontEdgeZ - frontDir * 0.14);
+          post.rotation.x = frontDir * 0.28;
+          bGroup.add(post);
+        }
+        for (const wy of [cfg.h + 0.34, cfg.h + 0.46]) {
+          const strand = new THREE.Mesh(wireStrandGeo, wireSteelMat);
+          strand.position.set(0, wy, frontEdgeZ - frontDir * 0.06);
+          bGroup.add(strand);
+        }
+        const coilCount = Math.floor(wireSpan / 0.52);
+        for (let c = 0; c < coilCount; c++) {
+          const cx = -wireSpan / 2 + 0.26 + c * 0.52;
+          const coil = new THREE.Mesh(roofCoilGeo, wireSteelMat);
+          coil.position.set(cx, cfg.h + 0.38, frontEdgeZ - frontDir * 0.06);
+          coil.rotation.y = 0.45 + (c % 2) * 0.35;
+          coil.rotation.x = 0.2;
+          bGroup.add(coil);
+        }
       }
 
       this.root.add(bGroup);
@@ -813,18 +1190,26 @@ export class CityEnvironment {
   }
 
   private buildUrbanPropsAndVehicles(): void {
-    // 1. Realistic Organic Gnarled Trees (tapered trunks, angled branches, irregular foliage clusters + dead trees)
+    // 1. Multi-Tier Jagged Stylized Pine/Evergreen Trees + Gnarled Skeletal Dead Trees
     const barkMat = new THREE.MeshStandardMaterial({
       color: 0x3b2c20,
       roughness: 0.95,
       metalness: 0.04,
     });
-    const foliageMats = [
-      new THREE.MeshStandardMaterial({ color: 0x1f3622, roughness: 0.88 }),
-      new THREE.MeshStandardMaterial({ color: 0x2b3e24, roughness: 0.9 }),
-      new THREE.MeshStandardMaterial({ color: 0x3f3c26, roughness: 0.92 }), // autumn/dying olive
+    const pineMats = [
+      new THREE.MeshStandardMaterial({ color: 0x1b3422, roughness: 0.9, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x243e25, roughness: 0.9, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x2e4627, roughness: 0.92, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x3a4729, roughness: 0.92, flatShading: true }), // weathered olive pine
     ];
-    const clusterGeo = new THREE.IcosahedronGeometry(1.05, 1);
+
+    // Flared 7-sided irregular evergreen tier geometries (zero sphere blobs!)
+    const tierGeos = [
+      new THREE.ConeGeometry(1.9, 2.0, 7),
+      new THREE.ConeGeometry(1.52, 1.85, 7),
+      new THREE.ConeGeometry(1.14, 1.65, 7),
+      new THREE.ConeGeometry(0.74, 1.45, 7),
+    ];
 
     const treeCoords: [number, number, boolean][] = [
       [-14.5, -18, false],
@@ -846,64 +1231,66 @@ export class CityEnvironment {
       tree.position.set(tx, 0, tz);
       tree.rotation.y = idx * 1.4;
 
-      // Tapered gnarled trunk with slight natural lean
-      const trunkH = isDead ? 3.4 : 2.9 + (idx % 3) * 0.4;
-      const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.34, trunkH, 7),
-        barkMat
-      );
-      trunk.position.y = trunkH / 2;
-      trunk.rotation.z = ((idx % 2 === 0 ? 1 : -1) * 0.06);
-      trunk.castShadow = true;
-      trunk.receiveShadow = true;
-      tree.add(trunk);
-
-      // 4 Organic Forking Branches
-      for (let b = 0; b < 4; b++) {
-        const bAngle = (b / 4) * Math.PI * 2 + idx * 0.5;
-        const bLen = 1.35 + (b % 2) * 0.45;
-        const branch = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.04, 0.11, bLen, 6),
+      if (isDead) {
+        // Gnarled skeletal dead tree with crooked leafless branches & secondary twigs
+        const trunkH = 3.5;
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.12, 0.34, trunkH, 7),
           barkMat
         );
-        branch.position.set(
-          Math.cos(bAngle) * 0.42,
-          trunkH * 0.72 + b * 0.22,
-          Math.sin(bAngle) * 0.42
-        );
-        branch.rotation.z = -Math.cos(bAngle) * 0.72;
-        branch.rotation.x = Math.sin(bAngle) * 0.72;
-        branch.castShadow = true;
-        tree.add(branch);
+        trunk.position.y = trunkH / 2;
+        trunk.rotation.z = (idx % 2 === 0 ? 1 : -1) * 0.08;
+        trunk.castShadow = true;
+        trunk.receiveShadow = true;
+        tree.add(trunk);
 
-        // Irregular organic multi-lobe foliage boughs (omitted on dead skeletal trees)
-        if (!isDead) {
-          const leafMat = foliageMats[(idx + b) % foliageMats.length];
-          const bough = new THREE.Mesh(clusterGeo, leafMat);
-          bough.position.set(
-            Math.cos(bAngle) * 0.95,
-            trunkH * 0.95 + (b % 2) * 0.55,
-            Math.sin(bAngle) * 0.95
+        for (let b = 0; b < 5; b++) {
+          const bAngle = (b / 5) * Math.PI * 2 + idx * 0.55;
+          const bLen = 1.3 + (b % 2) * 0.5;
+          const branch = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.03, 0.11, bLen, 6),
+            barkMat
           );
-          bough.scale.set(
-            0.95 + (b % 2) * 0.35,
-            0.72 + ((idx + b) % 3) * 0.18,
-            0.9 + ((b + 1) % 2) * 0.3
+          branch.position.set(
+            Math.cos(bAngle) * 0.44,
+            trunkH * 0.65 + b * 0.22,
+            Math.sin(bAngle) * 0.44
           );
-          bough.rotation.set(b * 0.5, idx, b * 0.3);
-          bough.castShadow = true;
-          bough.receiveShadow = true;
-          tree.add(bough);
+          branch.rotation.z = -Math.cos(bAngle) * 0.78;
+          branch.rotation.x = Math.sin(bAngle) * 0.78;
+          branch.castShadow = true;
+          tree.add(branch);
         }
-      }
+      } else {
+        // Multi-tier jagged pine/evergreen silhouette (sturdy bark trunk + 4 rotated flared ConeGeometry tiers)
+        const scaleMult = 0.92 + (idx % 3) * 0.11;
+        const trunkH = 2.6 * scaleMult;
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.15, 0.34, trunkH, 7),
+          barkMat
+        );
+        trunk.position.y = trunkH / 2;
+        trunk.rotation.z = (idx % 2 === 0 ? 1 : -1) * 0.04;
+        trunk.castShadow = true;
+        trunk.receiveShadow = true;
+        tree.add(trunk);
 
-      if (!isDead) {
-        // Upper crown canopy cluster
-        const crown = new THREE.Mesh(clusterGeo, foliageMats[idx % foliageMats.length]);
-        crown.position.set(0, trunkH + 0.85, 0);
-        crown.scale.set(1.25, 0.95, 1.15);
-        crown.castShadow = true;
-        tree.add(crown);
+        const tierHeights = [trunkH * 0.76, trunkH * 1.18, trunkH * 1.56, trunkH * 1.94];
+        tierGeos.forEach((geo, tIdx) => {
+          const tier = new THREE.Mesh(geo, pineMats[(idx + tIdx) % pineMats.length]);
+          tier.position.y = tierHeights[tIdx];
+          tier.rotation.y = tIdx * 0.48 + idx * 0.3;
+          // Slight natural asymmetry per tier so pine silhouette looks jagged & organic
+          tier.scale.set(
+            scaleMult * (0.94 + ((idx + tIdx) % 2) * 0.14),
+            scaleMult * (0.96 + (tIdx % 2) * 0.1),
+            scaleMult * (0.92 + ((idx + tIdx + 1) % 2) * 0.15)
+          );
+          tier.rotation.z = ((tIdx % 2 === 0 ? 1 : -1) * 0.04);
+          tier.castShadow = true;
+          tier.receiveShadow = true;
+          tree.add(tier);
+        });
       }
 
       this.root.add(tree);
@@ -1288,13 +1675,28 @@ export class CityEnvironment {
 
   public update(sunFactor: number, isBlackout: boolean, dt = 0.016): void {
     const nowSec = performance.now() * 0.001;
-    // Dimmer, moodier night illumination with realistic electrical lamp flicker/blinking
+
+    // Building windows: OFF in Day Prep (sunFactor > 0.55), warm lit at night (0.38)
+    const windowNightT = sunFactor > 0.55 ? 0.0 : THREE.MathUtils.clamp((0.55 - sunFactor) / 0.43, 0, 1);
+    const windowEmissive = isBlackout ? windowNightT * 0.06 : windowNightT * 0.38;
+    for (const wm of this.buildingWallMats) {
+      wm.emissiveIntensity = windowEmissive;
+    }
+
+    // Neon rooftop signs: unlit painted boards in daylight, glowing neon at night
+    const signBright = sunFactor > 0.55 ? 0.44 : THREE.MathUtils.lerp(isBlackout ? 0.22 : 1.0, 0.44, (sunFactor - 0.12) / 0.43);
+    for (const sm of this.signMats) {
+      sm.color.setScalar(signBright);
+    }
+
+    // Streetlamps & tripod floodlights: OFF completely during daylight (sunFactor > 0.65), ramp up as dusk falls
+    const lampNightT = sunFactor > 0.65 ? 0.0 : THREE.MathUtils.clamp((0.65 - sunFactor) / 0.53, 0, 1);
     const nightStrength = Math.max(0.12, 1 - sunFactor * 0.88);
     const powerMult = isBlackout ? 0.22 : 1.0;
 
     for (const sl of this.streetLights) {
       let flicker = 1.0;
-      if (sl.isFaulty && !isBlackout) {
+      if (sl.isFaulty && !isBlackout && lampNightT > 0.01) {
         // Realistic dying sodium/fluorescent lamp stutter (steady most of the time, brief irregular blinks!)
         const wave1 = Math.sin(nowSec * 3.7 + sl.flickerSeed);
         const wave2 = Math.sin(nowSec * 19.3 + sl.flickerSeed * 2.1);
@@ -1306,11 +1708,20 @@ export class CityEnvironment {
         }
       }
 
-      const eff = nightStrength * powerMult * flicker;
-      sl.coneMat.uniforms.opacity.value = 0.28 * eff;
-      sl.poolMat.opacity = 0.36 * eff;
+      const eff = lampNightT * powerMult * flicker;
+      const isLit = eff > 0.002;
+      sl.coneMesh.visible = isLit;
+      sl.poolMesh.visible = isLit;
+      sl.coneMat.uniforms.opacity.value = sl.baseConeOpacity * eff;
+      sl.poolMat.opacity = sl.basePoolOpacity * eff;
       sl.bulbMat.color.setHex(
-        flicker < 0.2 ? 0x3f3728 : isBlackout ? 0x991b1b : 0xf2c96b
+        !isLit
+          ? sl.unlitBulbHex
+          : flicker < 0.2
+          ? 0x3f3728
+          : isBlackout
+          ? 0x991b1b
+          : sl.litBulbHex
       );
       if (sl.pointLight) {
         sl.pointLight.intensity = sl.baseIntensity * eff;
@@ -1318,13 +1729,18 @@ export class CityEnvironment {
       }
     }
 
-    // Animate 2 Sweeping Citadel Searchlights across the dark avenues at night
-    const searchStrength = isBlackout ? 0.08 : Math.max(0.06, 1 - sunFactor * 0.94);
+    // 2 Sweeping Citadel Searchlights: OFF during day (sunFactor > 0.65), sweep avenue approaches at night
+    const searchStrength = isBlackout || sunFactor > 0.65 ? 0.0 : THREE.MathUtils.clamp((0.65 - sunFactor) / 0.53, 0, 1);
+    const searchLit = searchStrength > 0.002;
     for (const sr of this.searchlights) {
-      sr.turretPivot.rotation.y =
-        sr.baseYaw + Math.sin(nowSec * sr.speed + sr.phase) * sr.sweepArc;
-      sr.coneMat.uniforms.opacity.value = 0.26 * searchStrength;
-      sr.bulbMat.color.setHex(isBlackout ? 0x7f1d1d : sunFactor < 0.5 ? 0xfef9c3 : 0x94a3b8);
+      const yaw = sr.baseYaw + Math.sin(nowSec * sr.speed + sr.phase) * sr.sweepArc;
+      sr.turretPivot.rotation.y = yaw;
+      sr.coneMesh.visible = searchLit;
+      sr.poolMesh.visible = searchLit;
+      sr.coneMat.uniforms.opacity.value = 0.042 * searchStrength;
+      sr.poolMat.opacity = 0.58 * searchStrength;
+      sr.poolMesh.position.set(sr.sx + Math.sin(yaw) * 13.5, 0.062, sr.sz + Math.cos(yaw) * 13.5);
+      sr.bulbMat.color.setHex(isBlackout ? 0x7f1d1d : searchLit ? 0xfef9c3 : 0x64748b);
     }
 
     // Animate burning wrecked vehicles & fire barrels (flickering flames, rising smoke, warm light)
