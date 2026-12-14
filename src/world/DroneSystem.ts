@@ -266,6 +266,10 @@ export class DroneSystem {
       case 'turret':
       case 'rifleUpgrade':
         return 0xef4444;
+      case 'turret_flame':
+        return 0xf97316;
+      case 'turret_railgun':
+        return 0xa855f7;
       case 'repair':
         return 0xa855f7;
     }

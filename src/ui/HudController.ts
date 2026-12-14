@@ -1,4 +1,6 @@
 import {
+  COMMANDER_PERKS,
+  CommanderPerk,
   DifficultyMode,
   DropItemType,
   FiringDoctrine,
@@ -34,6 +36,7 @@ export class HudController {
   private manualShopOverrideInCombat = false;
   private authMode: 'login' | 'register' = 'login';
   private abilityHandlers: AbilityHandlers | null = null;
+  private perkModalRendered = false;
 
   constructor(
     state: GameState,
@@ -56,6 +59,8 @@ export class HudController {
 
     this.bindEvents();
     this.bindAuthEvents();
+    (this.sfx as { setVolume?: (v: number) => void }).setVolume?.(this.state.sfxVolume);
+    this.syncSpeedUI();
     void this.initAuthUI();
   }
 
@@ -168,6 +173,8 @@ export class HudController {
     // Drone Shop Buttons
     this.el('buy-ammo').addEventListener('click', () => this.orderDrop('ammo'));
     this.el('buy-turret').addEventListener('click', () => this.orderDrop('turret'));
+    this.el('buy-turret-flame').addEventListener('click', () => this.orderDrop('turret_flame'));
+    this.el('buy-turret-railgun').addEventListener('click', () => this.orderDrop('turret_railgun'));
     this.el('buy-rifle-upgrade').addEventListener('click', () => this.orderDrop('rifleUpgrade'));
     this.el('buy-solar').addEventListener('click', () => this.orderDrop('solar'));
     this.el('buy-battery').addEventListener('click', () => this.orderDrop('battery'));
@@ -198,7 +205,30 @@ export class HudController {
     this.el('btn-open-menu').addEventListener('click', () => this.togglePauseMenu());
     this.el('btn-menu-resume').addEventListener('click', () => this.setPaused(false));
 
-    // Keyboard Shortcuts: Esc/P (Pause), B (Shop), 1-4 (Tactical Abilities)
+    // Simulation Speed Toggles (Top Bar, Mobile Popover & Pause Menu)
+    this.el('btn-speed-toggle').addEventListener('click', () => this.toggleGameSpeed());
+    this.el('mob-btn-speed').addEventListener('click', () => this.toggleGameSpeed());
+    document.querySelectorAll<HTMLButtonElement>('.menu-speed-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextSpeed: 1 | 2 = btn.dataset.speed === '2' ? 2 : 1;
+        if (this.state.gameSpeed !== nextSpeed) {
+          this.state.gameSpeed = nextSpeed;
+          this.state.addLog(`⏩ Simulation speed set to ${nextSpeed}×.`, 'info');
+          this.syncSpeedUI();
+        }
+      });
+    });
+
+    // Audio Comfort Volume Slider inside Pause Menu
+    const sfxSlider = this.el<HTMLInputElement>('menu-sfx-volume');
+    sfxSlider.addEventListener('input', (e) => {
+      const pct = Number((e.target as HTMLInputElement).value);
+      this.state.sfxVolume = pct / 100;
+      (this.sfx as { setVolume?: (v: number) => void }).setVolume?.(pct / 100);
+      this.el('menu-sfx-val').textContent = `${pct}%`;
+    });
+
+    // Keyboard Shortcuts: Esc/P (Pause), B (Shop), F (1x/2x Speed), 1-4 (Tactical Abilities)
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
@@ -206,15 +236,30 @@ export class HudController {
       if (!this.el('auth-overlay').classList.contains('hidden')) return;
 
       if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
-        if (this.state.phase !== 'gameover') {
+        if (this.state.phase !== 'gameover' && !this.state.pendingPerkChoice) {
           this.togglePauseMenu();
         }
         return;
       }
 
       if (e.key === 'b' || e.key === 'B') {
-        if (this.state.phase !== 'gameover' && !this.state.isPaused) {
+        if (
+          this.state.phase !== 'gameover' &&
+          !this.state.isPaused &&
+          !this.state.pendingPerkChoice
+        ) {
           this.toggleShop();
+        }
+        return;
+      }
+
+      if (e.key === 'f' || e.key === 'F') {
+        if (
+          this.state.phase !== 'gameover' &&
+          !this.state.isPaused &&
+          !this.state.pendingPerkChoice
+        ) {
+          this.toggleGameSpeed();
         }
         return;
       }
@@ -418,7 +463,28 @@ export class HudController {
     );
   }
 
+  private toggleGameSpeed(): void {
+    if (this.state.phase === 'gameover') return;
+    this.state.gameSpeed = this.state.gameSpeed === 1 ? 2 : 1;
+    this.state.addLog(`⏩ Simulation speed set to ${this.state.gameSpeed}×.`, 'info');
+    this.syncSpeedUI();
+  }
+
+  private syncSpeedUI(): void {
+    const speed = this.state.gameSpeed;
+    const speedBtn = this.el('btn-speed-toggle');
+    this.el('speed-toggle-label').textContent = `${speed}×`;
+    speedBtn.classList.toggle('active', speed === 2);
+
+    this.el('mob-btn-speed').textContent = `SPEED: ${speed}×`;
+
+    document.querySelectorAll<HTMLButtonElement>('.menu-speed-btn').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.speed) === speed);
+    });
+  }
+
   public togglePauseMenu(): void {
+    if (this.state.pendingPerkChoice) return;
     this.setPaused(!this.state.isPaused);
   }
 
@@ -447,14 +513,18 @@ export class HudController {
     this.lastPhase = 'prep';
     this.manualShopOverrideInCombat = false;
     this.lastComboCount = 0;
+    this.perkModalRendered = false;
 
     this.el('drone-shop').classList.remove('collapsed');
     this.el('btn-toggle-shop').classList.add('open');
     this.el('modal-overlay').classList.add('hidden');
     this.el('pause-menu-modal').classList.add('hidden');
+    this.el('perk-modal').classList.add('hidden');
     this.el('btn-open-menu').textContent = '⏸ MENU';
     this.el('hud-combo-badge').classList.add('hidden');
+    this.el('hud-event-pill').className = 'hidden';
     this.el('toast-feed').innerHTML = '';
+    this.syncSpeedUI();
 
     this.el<HTMLInputElement>('miner-throttle').value = '100';
     this.el('miner-throttle-val').textContent = '100%';
@@ -477,6 +547,11 @@ export class HudController {
     this.el('menu-curr-level').textContent = `LV. ${currLvl} (R${rInLvl}/3)`;
     this.el('menu-curr-round').textContent = `Round ${s.round}`;
     this.el('menu-curr-kills').textContent = String(s.zombiesKilled);
+
+    const sfxPct = Math.round(s.sfxVolume * 100);
+    this.el<HTMLInputElement>('menu-sfx-volume').value = String(sfxPct);
+    this.el('menu-sfx-val').textContent = `${sfxPct}%`;
+    this.syncSpeedUI();
 
     // Populate High Scores Table by Difficulty
     const modes: { key: DifficultyMode; label: string }[] = [
@@ -574,7 +649,12 @@ export class HudController {
 
   private orderDrop(item: DropItemType): void {
     if (this.state.phase === 'gameover' || this.state.isPaused) return;
-    if (item === 'turret' && this.state.turretCount >= this.state.maxTurrets) return;
+    if (
+      (item === 'turret' || item === 'turret_flame' || item === 'turret_railgun') &&
+      this.state.turretCount >= this.state.maxTurrets
+    ) {
+      return;
+    }
 
     const cost = this.state.getCost(item);
     if (this.state.btcBalance < cost) return;
@@ -591,11 +671,33 @@ export class HudController {
         break;
 
       case 'turret':
-        this.state.addLog('🛸 Drone dispatched with new AI Rifle Tower...', 'drone');
-        this.droneSystem.enqueueDelivery('turret', 'AI Tower', () => {
-          this.state.turretCount = Math.min(this.state.maxTurrets, this.state.turretCount + 1);
+        this.state.addLog('🛸 Drone dispatched with Auto-Rifle Tower...', 'drone');
+        this.droneSystem.enqueueDelivery('turret', 'Rifle Tower', () => {
+          this.state.deployTurret('rifle');
           this.state.addLog(
-            `🤖 AI Rifle Tower #${this.state.turretCount} deployed on bastion!`,
+            `🤖 Auto-Rifle Tower #${this.state.turretCount} deployed on bastion!`,
+            'drone'
+          );
+        });
+        break;
+
+      case 'turret_flame':
+        this.state.addLog('🛸 Drone dispatched with Flamethrower Tower...', 'drone');
+        this.droneSystem.enqueueDelivery('turret_flame', 'Flame Tower', () => {
+          this.state.deployTurret('flame');
+          this.state.addLog(
+            `🔥 Flamethrower Tower #${this.state.turretCount} mounted on bastion!`,
+            'drone'
+          );
+        });
+        break;
+
+      case 'turret_railgun':
+        this.state.addLog('🛸 Drone dispatched with Railgun Sniper Tower...', 'drone');
+        this.droneSystem.enqueueDelivery('turret_railgun', 'Railgun Tower', () => {
+          this.state.deployTurret('railgun');
+          this.state.addLog(
+            `⚡ Railgun Sniper Tower #${this.state.turretCount} online on bastion!`,
             'drone'
           );
         });
@@ -664,6 +766,54 @@ export class HudController {
         });
         break;
     }
+  }
+
+  private pickRandomPerks(count: number): CommanderPerk[] {
+    const pool = [...COMMANDER_PERKS];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, Math.min(count, pool.length));
+  }
+
+  private renderPerkModal(): void {
+    const perkModal = this.el('perk-modal');
+    const grid = this.el('perk-cards-grid');
+    const choices = this.pickRandomPerks(3);
+
+    grid.innerHTML = '';
+    for (const perk of choices) {
+      const ownedStacks = this.state.activePerks.filter((id) => id === perk.id).length;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'perk-card';
+      card.innerHTML = `
+        ${ownedStacks > 0 ? `<span class="perk-card-stacks">ACTIVE ×${ownedStacks}</span>` : ''}
+        <div class="perk-card-icon">${perk.icon}</div>
+        <div class="perk-card-title">${perk.title}</div>
+        <div class="perk-card-desc">${perk.desc}</div>
+        <span class="perk-card-cta">EQUIP PERK</span>
+      `;
+      card.addEventListener('click', () => {
+        this.state.applyPerk(perk.id);
+        this.state.isPaused = false;
+        perkModal.classList.add('hidden');
+        this.perkModalRendered = false;
+        const latestLog = this.state.logs[this.state.logs.length - 1];
+        if (latestLog && latestLog.id > this.lastLogVersion) {
+          this.lastLogVersion = latestLog.id;
+        }
+        this.pushToast(`${perk.icon} PERK ACQUIRED: ${perk.title} — ${perk.desc}`, 'energy');
+      });
+      grid.appendChild(card);
+    }
+
+    if (!this.state.isPaused) {
+      this.state.isPaused = true;
+    }
+    perkModal.classList.remove('hidden');
+    this.perkModalRendered = true;
   }
 
   private pushToast(text: string, category: string): void {
@@ -788,6 +938,16 @@ export class HudController {
 
     this.el('hud-ammo-count').textContent = String(s.ammo);
     this.el('hud-turret-count').textContent = `${s.turretCount}/${s.maxTurrets}`;
+    this.syncSpeedUI();
+
+    // Active Wave Event Pill
+    const eventPill = this.el('hud-event-pill');
+    if (s.activeEvent !== 'none') {
+      eventPill.textContent = s.getWaveEventLabel();
+      eventPill.className = `event-${s.activeEvent}`;
+    } else {
+      eventPill.className = 'hidden';
+    }
 
     // Kill Streak Combo Pill
     const comboBadge = this.el('hud-combo-badge');
@@ -871,13 +1031,16 @@ export class HudController {
     };
 
     updateBtn('buy-ammo', 'cost-ammo', 'ammo');
-    updateBtn('buy-turret', 'cost-turret', 'turret', s.turretCount >= s.maxTurrets);
-    if (s.turretCount >= s.maxTurrets) {
-      this.el('title-turret').textContent = 'Max Perimeter Towers (8/8)';
+    const turretsMaxed = s.turretCount >= s.maxTurrets;
+    updateBtn('buy-turret', 'cost-turret', 'turret', turretsMaxed);
+    updateBtn('buy-turret-flame', 'cost-turret-flame', 'turret_flame', turretsMaxed);
+    updateBtn('buy-turret-railgun', 'cost-turret-railgun', 'turret_railgun', turretsMaxed);
+    if (turretsMaxed) {
+      this.el('title-turret').textContent = `Max Perimeter Towers (${s.maxTurrets}/${s.maxTurrets})`;
       this.el('desc-turret').textContent = 'All 8 bastion mounts active';
     } else {
-      this.el('title-turret').textContent = `Deploy AI Rifle Tower (${s.turretCount}/${s.maxTurrets})`;
-      this.el('desc-turret').textContent = 'Mounts auto-turret on bastion';
+      this.el('title-turret').textContent = `Deploy Auto-Rifle Tower (${s.turretCount}/${s.maxTurrets})`;
+      this.el('desc-turret').textContent = 'High-ROF ballistic bastion turret';
     }
 
     updateBtn('buy-rifle-upgrade', 'cost-rifle-up', 'rifleUpgrade');
@@ -923,6 +1086,17 @@ export class HudController {
         this.pushToast(log.text, log.category);
         this.lastLogVersion = log.id;
       }
+    }
+
+    // Roguelite Level-Clear Commander Perk Modal
+    const perkModal = this.el('perk-modal');
+    if (s.pendingPerkChoice && s.phase !== 'gameover') {
+      if (!this.perkModalRendered || perkModal.classList.contains('hidden')) {
+        this.renderPerkModal();
+      }
+    } else if (this.perkModalRendered || !perkModal.classList.contains('hidden')) {
+      perkModal.classList.add('hidden');
+      this.perkModalRendered = false;
     }
 
     // Game Over Modal

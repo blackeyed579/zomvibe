@@ -103,6 +103,8 @@ interface MuzzleBurst {
 interface FloatingPopup {
   el: HTMLSpanElement;
   worldPos: THREE.Vector3;
+  offsetX: number;
+  offsetY: number;
   age: number;
   maxLife: number;
   big: boolean;
@@ -161,15 +163,15 @@ export class CombatFX {
   private muzzleBursts: MuzzleBurst[] = [];
   private popups: FloatingPopup[] = [];
 
-  // Caps
-  private static readonly MAX_TRACERS = 90;
-  private static readonly MAX_CASINGS = 80;
-  private static readonly MAX_SMOKE = 130;
-  private static readonly MAX_DECALS = 120;
+  // Caps (tightened for massive 60fps waves)
+  private static readonly MAX_TRACERS = 44;
+  private static readonly MAX_CASINGS = 32;
+  private static readonly MAX_SMOKE = 48;
+  private static readonly MAX_DECALS = 56;
   private static readonly MAX_FIRE_LIGHTS = 3;
   private static readonly MAX_MUZZLE_BURSTS = 24;
   private static readonly MAX_LIGHTNING_ARCS = 120;
-  private static readonly MAX_POPUPS = 24;
+  private static readonly MAX_POPUPS = 14;
 
   // Focus-Fire Ping Ring
   private pingGroup: THREE.Group;
@@ -567,6 +569,126 @@ export class CombatFX {
     this.scene.remove(t.group);
     t.outerMat.dispose();
     t.coreMat.dispose();
+  }
+
+  /**
+   * Thick glowing electric-violet/cyan piercing beam for Railgun Towers (0.28s).
+   */
+  public spawnRailBeam(start: THREE.Vector3, end: THREE.Vector3): void {
+    if (this.tracers.length >= CombatFX.MAX_TRACERS) {
+      const oldest = this.tracers.shift();
+      if (oldest) this.disposeTracer(oldest);
+    }
+
+    this.tmpVecA.subVectors(end, start);
+    const len = this.tmpVecA.length();
+    if (len < 0.05) return;
+
+    const dir = this.tmpVecB.copy(this.tmpVecA).divideScalar(len);
+    this.tmpQuat.setFromUnitVectors(UP_AXIS, dir);
+
+    const mid = this.tmpVecC.addVectors(start, end).multiplyScalar(0.5);
+    const group = new THREE.Group();
+    group.position.copy(mid);
+    group.quaternion.copy(this.tmpQuat);
+
+    const baseRadius = 0.34;
+
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: 0xa855f7,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const outerMesh = new THREE.Mesh(this.tracerGeo, outerMat);
+    outerMesh.scale.set(baseRadius, len, baseRadius);
+
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 1.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const coreMesh = new THREE.Mesh(this.tracerGeo, coreMat);
+    coreMesh.scale.set(baseRadius * 0.44, len, baseRadius * 0.44);
+
+    group.add(outerMesh, coreMesh);
+    this.scene.add(group);
+
+    const maxLife = 0.28;
+    this.tracers.push({
+      group,
+      outerMat,
+      coreMat,
+      outerMesh,
+      coreMesh,
+      baseRadius,
+      length: len,
+      life: maxLife,
+      maxLife,
+    });
+  }
+
+  /**
+   * Bursts 5 expanding fiery orange/yellow flame puffs traveling forward along dir over 0.38s.
+   */
+  public spawnFlameJet(start: THREE.Vector3, dir: THREE.Vector3, range: number): void {
+    const normDir = this.tmpVecA.copy(dir);
+    if (normDir.lengthSq() < 0.0001) normDir.set(0, 0, 1);
+    else normDir.normalize();
+
+    const flameColors = [0xfef08a, 0xfbbf24, 0xf97316, 0xff5500, 0xea580c];
+    const puffCount = 5;
+    const baseSpeed = Math.max(8, range / 0.38);
+
+    for (let i = 0; i < puffCount; i++) {
+      if (this.smokePuffs.length >= CombatFX.MAX_SMOKE) {
+        const oldest = this.smokePuffs.shift();
+        if (oldest) {
+          this.scene.remove(oldest.mesh);
+          oldest.mat.dispose();
+        }
+      }
+
+      const initialOpacity = 0.88;
+      const mat = new THREE.MeshBasicMaterial({
+        color: flameColors[i % flameColors.length],
+        transparent: true,
+        opacity: initialOpacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
+      const mesh = new THREE.Mesh(this.smokeGeo, mat);
+      const stepOffset = i * 0.28;
+      mesh.position.set(
+        start.x + normDir.x * stepOffset + (Math.random() - 0.5) * 0.22,
+        start.y + normDir.y * stepOffset + (Math.random() - 0.5) * 0.14,
+        start.z + normDir.z * stepOffset + (Math.random() - 0.5) * 0.22
+      );
+      const startScale = 0.38 + Math.random() * 0.18;
+      mesh.scale.setScalar(startScale);
+      this.scene.add(mesh);
+
+      const speedMult = 0.72 + (i / puffCount) * 0.38 + (Math.random() - 0.5) * 0.14;
+      const maxLife = 0.36 + Math.random() * 0.04;
+      this.smokePuffs.push({
+        mesh,
+        mat,
+        vel: new THREE.Vector3(
+          normDir.x * baseSpeed * speedMult + (Math.random() - 0.5) * 2.2,
+          1.15 + Math.random() * 0.9,
+          normDir.z * baseSpeed * speedMult + (Math.random() - 0.5) * 2.2
+        ),
+        startScale,
+        endScale: startScale * (2.6 + Math.random() * 0.8),
+        initialOpacity,
+        life: maxLife,
+        maxLife,
+      });
+    }
   }
 
   /**
@@ -1030,19 +1152,19 @@ export class CombatFX {
       midPts.push(mid);
 
       // Radial jagged street bolt (7m -> 28m)
-      this.spawnLightningArc(inner, outer, 0.45);
+      this.spawnLightningArc(inner, outer, 0.48);
 
       // Spire feeder bolts from central Tesla Spire
       if (i % 2 === 0) {
-        this.spawnLightningArc(origin, inner, 0.45);
+        this.spawnLightningArc(origin, inner, 0.48);
       }
     }
 
     // Shock lattice cross-rings at r=7m and r=17.5m
     for (let i = 0; i < boltCount; i++) {
       const next = (i + 1) % boltCount;
-      this.spawnLightningArc(innerPts[i], innerPts[next], 0.42);
-      this.spawnLightningArc(midPts[i], midPts[next], 0.45);
+      this.spawnLightningArc(innerPts[i], innerPts[next], 0.48);
+      this.spawnLightningArc(midPts[i], midPts[next], 0.48);
     }
 
     // Massive expanding 3D Cyan Electric Shockwave Dome + Ring (r = 2.5m -> 28m over 0.58s) + Tesla Spire Flash
@@ -1114,7 +1236,7 @@ export class CombatFX {
       startRadius: 2.5,
       endRadius: 28.0,
       age: 0,
-      duration: 0.58,
+      duration: 0.65,
     });
   }
 
@@ -1160,6 +1282,8 @@ export class CombatFX {
     const popup: FloatingPopup = {
       el: span,
       worldPos: worldPos.clone(),
+      offsetX: (Math.random() - 0.5) * 52, // ±26px horizontal stagger
+      offsetY: (Math.random() - 0.5) * 28, // ±14px vertical stagger
       age: 0,
       maxLife: 0.85,
       big,
@@ -1185,8 +1309,8 @@ export class CombatFX {
     }
 
     popup.el.style.display = '';
-    const sx = (this.tmpVecA.x * 0.5 + 0.5) * width;
-    const sy = (-this.tmpVecA.y * 0.5 + 0.5) * height;
+    const sx = (this.tmpVecA.x * 0.5 + 0.5) * width + popup.offsetX;
+    const sy = (-this.tmpVecA.y * 0.5 + 0.5) * height + popup.offsetY;
     const t = Math.min(1, popup.age / popup.maxLife);
     const scale = popup.big ? 1.0 + Math.sin(Math.min(1, t * 4) * Math.PI) * 0.18 : 1.0;
 

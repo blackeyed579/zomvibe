@@ -11,7 +11,9 @@ interface EnergyPulse {
 
 interface ShieldPulse {
   ring: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
   wall: THREE.Mesh;
+  wallMat: THREE.MeshBasicMaterial;
   progress: number;
 }
 
@@ -26,6 +28,7 @@ export class BaseCompound {
 
   private solarPanels: THREE.Object3D[] = [];
   private batteryLeds: THREE.Mesh[] = [];
+  private batteryLedMats: THREE.MeshBasicMaterial[] = [];
   private minerFans: THREE.Mesh[] = [];
   private energyPulses: EnergyPulse[] = [];
   private shieldPulses: ShieldPulse[] = [];
@@ -632,6 +635,7 @@ export class BaseCompound {
       this.builtBatteryLevel = state.batteryLevel;
       this.batteryGroup.clear();
       this.batteryLeds = [];
+      this.batteryLedMats = [];
 
       const batterySlots: [number, number][] = [
         [1.2, -6.2],
@@ -674,6 +678,7 @@ export class BaseCompound {
         led.position.set(x, 1.28, z);
         this.batteryGroup.add(led);
         this.batteryLeds.push(led);
+        this.batteryLedMats.push(ledMat);
       }
     }
 
@@ -748,9 +753,10 @@ export class BaseCompound {
     wall.scale.set(this.perimeterRadius, 1, this.perimeterRadius);
 
     this.root.add(ring, wall);
-    this.shieldPulses.push({ ring, wall, progress: 0 });
+    this.shieldPulses.push({ ring, ringMat, wall, wallMat, progress: 0 });
   }
 
+  /** Strictly zero per-frame heap allocations for 60fps simulation. */
   public update(dt: number, state: GameState): void {
     this.syncInfrastructure(state);
 
@@ -760,29 +766,30 @@ export class BaseCompound {
       sp.progress += dt / 0.85;
       if (sp.progress >= 1) {
         this.root.remove(sp.ring, sp.wall);
-        (sp.ring.material as THREE.Material).dispose();
-        (sp.wall.material as THREE.Material).dispose();
+        sp.ringMat.dispose();
+        sp.wallMat.dispose();
         this.shieldPulses.splice(i, 1);
         continue;
       }
       const r = this.perimeterRadius + sp.progress * 4.5;
       const fade = 1 - sp.progress;
       sp.ring.scale.setScalar(r);
-      (sp.ring.material as THREE.MeshBasicMaterial).opacity = fade * 0.82;
+      sp.ringMat.opacity = fade * 0.82;
       sp.wall.scale.set(r, 1 + sp.progress * 0.35, r);
-      (sp.wall.material as THREE.MeshBasicMaterial).opacity = fade * 0.52;
+      sp.wallMat.opacity = fade * 0.52;
     }
 
     this.radarDish.rotation.y += dt * 1.45;
     const fanSpeed = state.isBlackout ? 0 : state.minerThrottle * 16;
     this.btcHoloMesh.rotation.y += dt * (0.65 + fanSpeed * 0.2);
-    for (const fan of this.minerFans) {
-      fan.rotation.x += dt * fanSpeed;
+    for (let i = 0, len = this.minerFans.length; i < len; i++) {
+      this.minerFans[i].rotation.x += dt * fanSpeed;
     }
 
     // Animate muted industrial energy pulses along steel floor conduits
     const flowMult = state.isBlackout ? 0 : 1;
-    for (const ep of this.energyPulses) {
+    for (let i = 0, len = this.energyPulses.length; i < len; i++) {
+      const ep = this.energyPulses[i];
       ep.progress = (ep.progress + dt * ep.speed * flowMult) % 1;
       const r = 3.2 + ep.progress * 6.4;
       ep.mesh.position.set(Math.cos(ep.angle) * r, 0.33, Math.sin(ep.angle) * r);
@@ -791,7 +798,8 @@ export class BaseCompound {
 
     // Tilt solar arrays smoothly with sun elevation
     const targetTilt = 0.12 + (1 - state.sunFactor) * 0.48;
-    for (const panel of this.solarPanels) {
+    for (let i = 0, len = this.solarPanels.length; i < len; i++) {
+      const panel = this.solarPanels[i];
       panel.rotation.x += (targetTilt - panel.rotation.x) * dt * 3;
     }
 
@@ -803,9 +811,9 @@ export class BaseCompound {
       ? 0xf59e0b
       : 0x10b981;
 
-    for (const led of this.batteryLeds) {
-      led.scale.y = soc;
-      (led.material as THREE.MeshBasicMaterial).color.setHex(ledColor);
+    for (let i = 0, len = this.batteryLeds.length; i < len; i++) {
+      this.batteryLeds[i].scale.y = soc;
+      this.batteryLedMats[i].color.setHex(ledColor);
     }
 
     // Perimeter Bastion Health Indicator LEDs (tactical emerald / amber / crimson)
@@ -817,14 +825,14 @@ export class BaseCompound {
       : hpRatio < 0.65
       ? 0xf59e0b
       : 0x10b981;
-    for (const m of this.wallStatusMats) {
-      m.color.setHex(wallHex);
+    for (let i = 0, len = this.wallStatusMats.length; i < len; i++) {
+      this.wallStatusMats[i].color.setHex(wallHex);
     }
 
     // Floodlights glow warm halogen white at night, dim weathered steel during daylight
     const lampHex = state.isBlackout ? 0x7f1d1d : state.sunFactor < 0.5 ? 0xfef3c7 : 0x475569;
-    for (const lm of this.floodLampMats) {
-      lm.color.setHex(lampHex);
+    for (let i = 0, len = this.floodLampMats.length; i < len; i++) {
+      this.floodLampMats[i].color.setHex(lampHex);
     }
 
     this.bunkerRingMat.color.setHex(

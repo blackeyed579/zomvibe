@@ -65,14 +65,29 @@ export class SceneManager {
   private particles: Particle[] = [];
   private shockwaves: Shockwave[] = [];
   private muzzleFlashes: MuzzleFlash[] = [];
+  private muzzleFlashCursor = 0;
+  private particleMats = new Map<number, THREE.MeshBasicMaterial>();
   private particleGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
   private flashGeo = new THREE.SphereGeometry(0.24, 6, 6);
+
+  private static readonly MAX_PARTICLES = 90;
+  private static readonly MAX_SHOCKWAVES = 14;
+  private static readonly MAX_MUZZLE_LIGHTS = 3;
+
+  // Reusable scratch colors (zero per-frame GC allocations)
+  private readonly daySkyColor = new THREE.Color(0x88c2f7);
+  private readonly nightSkyColor = new THREE.Color(0x0b1322);
+  private readonly currentSkyColor = new THREE.Color(0x88c2f7);
+  private readonly daySunColor = new THREE.Color(0xfff6dc);
+  private readonly nightMoonColor = new THREE.Color(0x7fb4ff);
+  private readonly whiteColor = new THREE.Color(0xffffff);
+  private readonly dayGroundColor = new THREE.Color(0xb8a389);
 
   constructor(canvas: HTMLCanvasElement) {
     this.textures = new ProceduralTextures();
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x88c2f7);
+    this.scene.background = this.currentSkyColor;
     this.scene.fog = new THREE.FogExp2(0x88c2f7, 0.0014);
 
     this.camera = new THREE.PerspectiveCamera(
@@ -88,7 +103,7 @@ export class SceneManager {
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -146,6 +161,18 @@ export class SceneManager {
       fl.position.set(Math.cos(ang) * 23, 9.5, Math.sin(ang) * 23);
       this.scene.add(fl);
       this.perimeterFloodLights.push(fl);
+    }
+
+    // Pre-allocate 3 persistent pooled muzzle flash lights & spheres (zero shader recompiles)
+    for (let i = 0; i < SceneManager.MAX_MUZZLE_LIGHTS; i++) {
+      const light = new THREE.PointLight(0xfbbf24, 0, 11);
+      light.visible = false;
+      const mat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+      const mesh = new THREE.Mesh(this.flashGeo, mat);
+      mesh.visible = false;
+      mesh.scale.setScalar(1.5);
+      this.scene.add(light, mesh);
+      this.muzzleFlashes.push({ light, mesh, life: 0 });
     }
 
     this.buildSkyAndStars();
@@ -352,9 +379,24 @@ export class SceneManager {
     this.camera.lookAt(0, 1.8, 0);
   }
 
+  private getParticleMaterial(colorHex: number): THREE.MeshBasicMaterial {
+    let mat = this.particleMats.get(colorHex);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      this.particleMats.set(colorHex, mat);
+    }
+    return mat;
+  }
+
   public spawnParticles(pos: THREE.Vector3, colorHex: number, count = 6): void {
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    const mat = this.getParticleMaterial(colorHex);
     for (let i = 0; i < count; i++) {
+      if (this.particles.length >= SceneManager.MAX_PARTICLES) {
+        const oldest = this.particles.shift();
+        if (oldest) {
+          this.scene.remove(oldest.mesh);
+        }
+      }
       const mesh = new THREE.Mesh(this.particleGeo, mat);
       mesh.position.copy(pos);
       const vel = new THREE.Vector3(
@@ -368,6 +410,14 @@ export class SceneManager {
   }
 
   public spawnShockwave(pos: THREE.Vector3, colorHex: number, maxScale = 2.8): void {
+    if (this.shockwaves.length >= SceneManager.MAX_SHOCKWAVES) {
+      const oldest = this.shockwaves.shift();
+      if (oldest) {
+        this.scene.remove(oldest.mesh);
+        oldest.mesh.geometry.dispose();
+        (oldest.mesh.material as THREE.Material).dispose();
+      }
+    }
     const geo = new THREE.RingGeometry(0.45, 0.72, 24);
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
@@ -384,15 +434,22 @@ export class SceneManager {
   }
 
   public spawnMuzzleFlash(pos: THREE.Vector3, colorHex = 0xfbbf24): void {
-    if (this.muzzleFlashes.length > 6) return; // Cap active dynamic point lights for smooth FPS
-    const light = new THREE.PointLight(colorHex, 4.6, 11);
-    light.position.copy(pos);
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
-    const mesh = new THREE.Mesh(this.flashGeo, mat);
-    mesh.position.copy(pos);
-    mesh.scale.setScalar(1.5);
-    this.scene.add(light, mesh);
-    this.muzzleFlashes.push({ light, mesh, life: 0.10 });
+    // Prefer an idle slot; otherwise recycle round-robin
+    let slot = this.muzzleFlashes.find((mf) => mf.life <= 0);
+    if (!slot) {
+      slot = this.muzzleFlashes[this.muzzleFlashCursor % this.muzzleFlashes.length];
+      this.muzzleFlashCursor++;
+    }
+    slot.light.color.setHex(colorHex);
+    slot.light.intensity = 4.6;
+    slot.light.position.copy(pos);
+    slot.light.visible = true;
+
+    (slot.mesh.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
+    slot.mesh.position.copy(pos);
+    slot.mesh.scale.setScalar(1.5);
+    slot.mesh.visible = true;
+    slot.life = 0.1;
   }
 
   public update(dt: number, sunFactor: number, isBlackout: boolean): void {
@@ -410,14 +467,10 @@ export class SceneManager {
     // Normalized 0 (night/assault sunFactor=0.12) -> 1 (day/prep sunFactor=1.0)
     const dayT = THREE.MathUtils.clamp((sunFactor - 0.12) / 0.88, 0, 1);
 
-    // Dramatic Day vs. Night Tonal Contrast
-    const daySky = new THREE.Color(0x88c2f7);
-    const nightSky = new THREE.Color(0x0b1322);
-    const currentSky = nightSky.clone().lerp(daySky, dayT);
-
-    this.scene.background = currentSky;
+    // Dramatic Day vs. Night Tonal Contrast (reuse scratch colors)
+    this.currentSkyColor.copy(this.nightSkyColor).lerp(this.daySkyColor, dayT);
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.copy(currentSky);
+      this.scene.fog.color.copy(this.currentSkyColor);
       this.scene.fog.density = 0.0056 + (0.0014 - 0.0056) * dayT;
     }
 
@@ -429,9 +482,7 @@ export class SceneManager {
     this.starField.rotation.y += dt * 0.008;
 
     // Warm golden sunlit afternoon during PREP -> Crisp cool-blue moonlight during ASSAULT
-    const daySunColor = new THREE.Color(0xfff6dc);
-    const nightMoonColor = new THREE.Color(0x7fb4ff);
-    this.sunLight.color.copy(nightMoonColor).lerp(daySunColor, dayT);
+    this.sunLight.color.copy(this.nightMoonColor).lerp(this.daySunColor, dayT);
     this.sunLight.intensity = 0.95 + (5.2 - 0.95) * dayT;
 
     const sunAngle = (1 - dayT) * Math.PI * 0.45;
@@ -446,8 +497,8 @@ export class SceneManager {
     );
 
     // Warm sky/ground hemisphere in day -> moody slate-blue night ambient
-    this.ambientLight.color.setHex(0x5b7db1).lerp(new THREE.Color(0xffffff), dayT);
-    this.ambientLight.groundColor.setHex(0x161d2b).lerp(new THREE.Color(0xb8a389), dayT);
+    this.ambientLight.color.setHex(0x5b7db1).lerp(this.whiteColor, dayT);
+    this.ambientLight.groundColor.setHex(0x161d2b).lerp(this.dayGroundColor, dayT);
     this.ambientLight.intensity = 0.55 + (2.25 - 0.55) * dayT;
     this.rimLight.intensity = 0.85 - dayT * 0.45;
 
@@ -479,12 +530,14 @@ export class SceneManager {
       p.mesh.scale.setScalar(1 - p.life / p.maxLife);
     }
 
-    // Update shockwaves
+    // Update shockwaves (properly dispose geometry & material on expiry)
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const sw = this.shockwaves[i];
       sw.life += dt;
       if (sw.life >= sw.maxLife) {
         this.scene.remove(sw.mesh);
+        sw.mesh.geometry.dispose();
+        (sw.mesh.material as THREE.Material).dispose();
         this.shockwaves.splice(i, 1);
         continue;
       }
@@ -493,14 +546,16 @@ export class SceneManager {
       (sw.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - prog) * 0.85;
     }
 
-    // Update muzzle flashes
-    for (let i = this.muzzleFlashes.length - 1; i >= 0; i--) {
+    // Update pooled muzzle flashes (hide in-place without scene remove/dispose)
+    for (let i = 0; i < this.muzzleFlashes.length; i++) {
       const mf = this.muzzleFlashes[i];
+      if (mf.life <= 0) continue;
       mf.life -= dt;
       if (mf.life <= 0) {
-        this.scene.remove(mf.light, mf.mesh);
-        (mf.mesh.material as THREE.Material).dispose();
-        this.muzzleFlashes.splice(i, 1);
+        mf.life = 0;
+        mf.light.intensity = 0;
+        mf.light.visible = false;
+        mf.mesh.visible = false;
       }
     }
   }

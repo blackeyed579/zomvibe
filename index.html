@@ -116,6 +116,10 @@
           </div>
         </div>
 
+        <button class="speed-toggle-btn" id="btn-speed-toggle" type="button" title="Toggle Simulation Speed 1× / 2× (F)">
+          <span id="speed-toggle-label">1×</span> <kbd>F</kbd>
+        </button>
+
         <button class="shop-toggle-btn" id="btn-toggle-shop" type="button" title="Toggle Dropship &amp; Grid Terminal (B)">
           SHOP <kbd>B</kbd>
         </button>
@@ -126,8 +130,9 @@
       </div>
     </header>
 
-    <!-- TOP-CENTER STACK: KILL STREAK COMBO + CRITICAL ALERTS -->
+    <!-- TOP-CENTER STACK: WAVE EVENT + KILL STREAK COMBO + CRITICAL ALERTS -->
     <div id="top-center-stack">
+      <div id="hud-event-pill" class="hidden"></div>
       <div id="hud-combo-badge" class="hidden">🔥 3x STREAK • 1.0x PTS</div>
       <div id="alert-banner" class="hidden">LOW BATTERY kWh — THROTTLE BITCOIN MINERS OR UPGRADE SOLAR</div>
     </div>
@@ -183,10 +188,36 @@
             </svg>
           </div>
           <div class="shop-info">
-            <div class="shop-name" id="title-turret">Deploy AI Rifle Tower (2/8)</div>
-            <div class="shop-desc" id="desc-turret">Mounts auto-turret on bastion</div>
+            <div class="shop-name" id="title-turret">Deploy Auto-Rifle Tower (2/8)</div>
+            <div class="shop-desc" id="desc-turret">High-ROF ballistic bastion turret</div>
           </div>
           <div class="shop-cost">₿ <span id="cost-turret">0.0280</span></div>
+        </button>
+
+        <button class="shop-btn cat-flame" id="buy-turret-flame" type="button">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2c1.2 3.8 5 5.8 5 10.5a5 5 0 1 1-10 0c0-2.6 1.5-4.9 3.1-6.5.2 1.5 1 2.5 1.8 3-.4-2.1-.5-4.6.1-7z" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name" id="title-turret-flame">Deploy Flamethrower</div>
+            <div class="shop-desc" id="desc-turret-flame">Scorches clumps in wide fire cone</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-turret-flame">0.0360</span></div>
+        </button>
+
+        <button class="shop-btn cat-railgun" id="buy-turret-railgun" type="button">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+              <path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name" id="title-turret-railgun">Deploy Railgun Sniper</div>
+            <div class="shop-desc" id="desc-turret-railgun">31m beam pierces up to 4 zombies</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-turret-railgun">0.0440</span></div>
         </button>
 
         <button class="shop-btn cat-weapon" id="buy-rifle-upgrade" type="button">
@@ -380,6 +411,7 @@
       <div class="mob-pop-utils">
         <button class="util-btn" id="mob-btn-cam">RESET CAM</button>
         <button class="util-btn" id="mob-btn-sfx">SFX: ON</button>
+        <button class="util-btn" id="mob-btn-speed">SPEED: 1×</button>
       </div>
     </div>
 
@@ -435,6 +467,20 @@
           <div class="stat-tile">
             <span class="tile-label">HOSTILES KILLED</span>
             <strong class="tile-val emerald" id="menu-curr-kills">0</strong>
+          </div>
+        </div>
+
+        <div class="menu-audio-speed-row">
+          <div class="menu-control-group">
+            <label for="menu-sfx-volume">🔊 AUDIO COMFORT &amp; SFX VOLUME <strong id="menu-sfx-val">55%</strong></label>
+            <input type="range" id="menu-sfx-volume" min="0" max="100" step="5" value="55" />
+          </div>
+          <div class="menu-control-group menu-speed-group">
+            <span class="menu-control-label">⏩ SIMULATION SPEED</span>
+            <div class="menu-speed-pills">
+              <button type="button" class="menu-speed-btn active" data-speed="1">1× NORMAL</button>
+              <button type="button" class="menu-speed-btn" data-speed="2">2× TURBO</button>
+            </div>
           </div>
         </div>
 
@@ -595,6 +641,18 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- ROGUELITE LEVEL-CLEAR COMMANDER PERK MODAL -->
+    <div id="perk-modal" class="modal-backdrop hidden">
+      <div class="perk-panel hud-panel">
+        <div class="perk-header">
+          <span class="perk-badge">SECTOR CLEARED // COMMANDER UPGRADE</span>
+          <h2>SELECT 1 ROGUELITE PERK</h2>
+          <p>Permanent tactical enhancement active for the rest of this run.</p>
+        </div>
+        <div id="perk-cards-grid" class="perk-cards-grid"></div>
       </div>
     </div>
 

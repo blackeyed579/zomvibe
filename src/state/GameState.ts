@@ -2,9 +2,61 @@ export type FiringDoctrine = 'conserve' | 'balanced' | 'overdrive';
 
 export type DifficultyMode = 'normal' | 'hard' | 'ultrahard';
 
+export type TurretType = 'rifle' | 'flame' | 'railgun';
+
+export type WaveEventType = 'none' | 'solar_flare' | 'emp_storm' | 'swarm_frenzy';
+
+export interface CommanderPerk {
+  id: string;
+  title: string;
+  desc: string;
+  icon: string;
+}
+
+export const COMMANDER_PERKS: CommanderPerk[] = [
+  {
+    id: 'solar_overdrive',
+    title: 'Solar Overdrive',
+    desc: '+30% peak Solar Array kW output',
+    icon: '☀️',
+  },
+  {
+    id: 'cryo_asics',
+    title: 'Cryo-Cooled ASICs',
+    desc: '+35% Bitcoin mining speed & bounty rate',
+    icon: '⛏️',
+  },
+  {
+    id: 'hollow_point',
+    title: 'Hollow-Point Rounds',
+    desc: '+25% global turret weapon damage',
+    icon: '🔫',
+  },
+  {
+    id: 'headshot_matrix',
+    title: 'Headshot Matrix',
+    desc: '+15% critical hit chance on turrets',
+    icon: '🎯',
+  },
+  {
+    id: 'capacitor_banks',
+    title: 'Capacitor Banks',
+    desc: '-25% cooldown on all 4 tactical abilities',
+    icon: '⚡',
+  },
+  {
+    id: 'reinforced_bastions',
+    title: 'Reinforced Bastions',
+    desc: '+350 Max Bunker HP & full armor weld',
+    icon: '🛡️',
+  },
+];
+
 export type DropItemType =
   | 'ammo'
   | 'turret'
+  | 'turret_flame'
+  | 'turret_railgun'
   | 'rifleUpgrade'
   | 'solar'
   | 'battery'
@@ -86,10 +138,23 @@ export class GameState {
 
   // 3. AMMO & AI TURRET PILLAR
   public ammo = 650;
+  public turretRoster: TurretType[] = ['rifle', 'rifle'];
   public turretCount = 2;
   public maxTurrets = 8;
   public rifleTier = 1;
   public doctrine: FiringDoctrine = 'balanced';
+
+  // Simulation Speed, Audio Comfort, Wave Mutators & Roguelite Perks
+  public gameSpeed: 1 | 2 = 1;
+  public sfxVolume = 0.55;
+  public activeEvent: WaveEventType = 'none';
+  public activePerks: string[] = [];
+  public pendingPerkChoice = false;
+  public perkSolarMult = 1.0;
+  public perkBtcMult = 1.0;
+  public perkDamageMult = 1.0;
+  public perkCritBonus = 0.0;
+  public perkCooldownMult = 1.0;
 
   // Bunker Health & Stats
   public bunkerHp = 1000;
@@ -278,9 +343,20 @@ export class GameState {
     this.totalBtcMined = 0.0550;
 
     this.ammo = 650;
+    this.turretRoster = ['rifle', 'rifle'];
     this.turretCount = 2;
     this.rifleTier = 1;
     this.doctrine = 'balanced';
+
+    this.gameSpeed = 1;
+    this.activeEvent = 'none';
+    this.activePerks = [];
+    this.pendingPerkChoice = false;
+    this.perkSolarMult = 1.0;
+    this.perkBtcMult = 1.0;
+    this.perkDamageMult = 1.0;
+    this.perkCritBonus = 0.0;
+    this.perkCooldownMult = 1.0;
 
     this.bunkerHp = 1000;
     this.bunkerMaxHp = 1000;
@@ -310,10 +386,77 @@ export class GameState {
   }
 
   public recalcDerivedStats(): void {
-    this.solarPeakKw = 14.0 + (this.solarLevel - 1) * 9.0;
+    this.perkSolarMult = 1 + this.activePerks.filter((id) => id === 'solar_overdrive').length * 0.30;
+    this.perkBtcMult = 1 + this.activePerks.filter((id) => id === 'cryo_asics').length * 0.35;
+    this.perkDamageMult = 1 + this.activePerks.filter((id) => id === 'hollow_point').length * 0.25;
+    this.perkCritBonus = this.activePerks.filter((id) => id === 'headshot_matrix').length * 0.15;
+    const capCount = this.activePerks.filter((id) => id === 'capacitor_banks').length;
+    this.perkCooldownMult = Math.pow(0.75, capCount);
+
+    this.turretCount = this.turretRoster.length;
+    this.solarPeakKw = (14.0 + (this.solarLevel - 1) * 9.0) * this.perkSolarMult;
     this.batteryMaxKwh = 50.0 + (this.batteryLevel - 1) * 40.0;
     this.baseHashrateTHs = 140 + (this.minerLevel - 1) * 105;
     this.minerMaxKw = 6.0 + (this.minerLevel - 1) * 3.2;
+  }
+
+  public deployTurret(type: TurretType): void {
+    if (this.turretRoster.length >= this.maxTurrets) return;
+    this.turretRoster.push(type);
+    this.turretCount = this.turretRoster.length;
+  }
+
+  public rollWaveEvent(): void {
+    if (this.round <= 1) {
+      this.activeEvent = 'none';
+      return;
+    }
+    const r = Math.random();
+    if (r < 0.35) {
+      this.activeEvent = 'solar_flare';
+      this.addLog('☀️ WAVE EVENT: Solar Flare (+45% Solar kW & +25% BTC mining)!', 'energy');
+    } else if (r < 0.65) {
+      this.activeEvent = 'emp_storm';
+      this.addLog('🌩️ WAVE EVENT: EMP Storm (-25% Solar, -35% EMP/Overclock CD)!', 'warn');
+    } else {
+      this.activeEvent = 'swarm_frenzy';
+      this.addLog('☢️ WAVE EVENT: Swarm Frenzy (+50% BTC kill bounties)!', 'btc');
+    }
+  }
+
+  public getWaveEventLabel(): string {
+    switch (this.activeEvent) {
+      case 'solar_flare':
+        return '☀️ SOLAR FLARE (+45% kW)';
+      case 'emp_storm':
+        return '🌩️ EMP STORM (-35% CD)';
+      case 'swarm_frenzy':
+        return '☢️ SWARM FRENZY (1.5× BTC)';
+      default:
+        return '';
+    }
+  }
+
+  public getEffectiveCooldownMult(ability: 'napalm' | 'emp' | 'overclock' | 'weld'): number {
+    let mult = this.perkCooldownMult;
+    if (this.activeEvent === 'emp_storm' && (ability === 'emp' || ability === 'overclock')) {
+      mult *= 0.65;
+    }
+    return mult;
+  }
+
+  public applyPerk(perkId: string): void {
+    this.activePerks.push(perkId);
+    if (perkId === 'reinforced_bastions') {
+      this.bunkerMaxHp += 350;
+      this.bunkerHp = this.bunkerMaxHp;
+    }
+    this.recalcDerivedStats();
+    this.pendingPerkChoice = false;
+    const perk = COMMANDER_PERKS.find((p) => p.id === perkId);
+    if (perk) {
+      this.addLog(`${perk.icon} PERK ACQUIRED: ${perk.title} (${perk.desc})`, 'energy');
+    }
   }
 
   public getWaveZombieCount(round = this.round): number {
@@ -338,6 +481,10 @@ export class GameState {
         return 0.0150;
       case 'turret':
         return Number((0.0280 + (this.turretCount - 2) * 0.0140).toFixed(4));
+      case 'turret_flame':
+        return Number((0.0360 + (this.turretCount - 2) * 0.0140).toFixed(4));
+      case 'turret_railgun':
+        return Number((0.0440 + (this.turretCount - 2) * 0.0140).toFixed(4));
       case 'rifleUpgrade':
         return Number((0.0420 * Math.pow(1.45, this.rifleTier - 1)).toFixed(4));
       case 'solar':
@@ -376,7 +523,9 @@ export class GameState {
     const targetSun = this.phase === 'prep' ? 1.0 : 0.12;
     this.sunFactor += (targetSun - this.sunFactor) * Math.min(1, dt * 1.2);
 
-    this.currentSolarKw = this.solarPeakKw * this.sunFactor;
+    const eventSolarMult =
+      this.activeEvent === 'solar_flare' ? 1.45 : this.activeEvent === 'emp_storm' ? 0.75 : 1.0;
+    this.currentSolarKw = this.solarPeakKw * this.sunFactor * eventSolarMult;
 
     const doctrinePowerMult =
       this.doctrine === 'conserve' ? 1.35 : this.doctrine === 'overdrive' ? 1.5 : 1.0;
@@ -411,7 +560,8 @@ export class GameState {
       this.btcPerSecond = 0;
     } else {
       this.effectiveHashrateTHs = Math.round(this.baseHashrateTHs * this.minerThrottle);
-      this.btcPerSecond = (this.effectiveHashrateTHs / 100) * 0.0021;
+      const eventBtcMult = this.activeEvent === 'solar_flare' ? 1.25 : 1.0;
+      this.btcPerSecond = (this.effectiveHashrateTHs / 100) * 0.0021 * this.perkBtcMult * eventBtcMult;
       const mined = this.btcPerSecond * dt;
       this.btcBalance += mined;
       this.totalBtcMined += mined;

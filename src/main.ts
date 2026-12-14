@@ -16,6 +16,7 @@ console.info('ZomVibe.com v2.0 Gauntlet initialized');
 
 const state = new GameState();
 const sfx = new SoundFX();
+sfx.setVolume(state.sfxVolume);
 const auth = new AuthService();
 const sceneManager = new SceneManager(canvas);
 const baseCompound = new BaseCompound(sceneManager.scene, sceneManager.textures);
@@ -62,9 +63,9 @@ hud.setAbilityHandlers({
   napalm: () => {
     if (state.napalmCooldown > 0 || state.btcBalance < 0.01) return;
     state.btcBalance -= 0.01;
-    state.napalmCooldown = 12;
+    state.napalmCooldown = 12 * state.getEffectiveCooldownMult('napalm');
     const target = findBestClusterTarget();
-    const hits = zombieSystem.applyAoEExplosion(target, 7.4, 190, 6.5, state);
+    const hits = zombieSystem.applyAoEExplosion(target, 7.4, 190 * state.perkDamageMult, 6.5, state);
     sfx.playExplosion();
     combatFX.spawnFloatingText(
       target.clone().add(new THREE.Vector3(0, 2.2, 0)),
@@ -78,8 +79,8 @@ hud.setAbilityHandlers({
   emp: () => {
     if (state.empCooldown > 0 || state.batteryKwh < 10 || state.isBlackout) return;
     state.batteryKwh = Math.max(0, state.batteryKwh - 10);
-    state.empCooldown = 11;
-    const hits = zombieSystem.applyEmpPulse(29, 4.2, 70, state);
+    state.empCooldown = 11 * state.getEffectiveCooldownMult('emp');
+    const hits = zombieSystem.applyEmpPulse(29, 4.2, 70 * state.perkDamageMult, state);
     sceneManager.spawnShockwave(new THREE.Vector3(0, 0.25, 0), 0x38bdf8, 22);
     sfx.playEmpPulse();
     combatFX.spawnFloatingText(
@@ -94,7 +95,7 @@ hud.setAbilityHandlers({
   overclock: () => {
     if (state.overclockCooldown > 0 || state.batteryKwh < 8 || state.isBlackout) return;
     state.batteryKwh = Math.max(0, state.batteryKwh - 8);
-    state.overclockCooldown = 14;
+    state.overclockCooldown = 14 * state.getEffectiveCooldownMult('overclock');
     state.overclockActiveTimer = 7.0;
     sfx.playOverclock();
     combatFX.spawnFloatingText(
@@ -109,7 +110,7 @@ hud.setAbilityHandlers({
   weld: () => {
     if (state.weldCooldown > 0 || state.btcBalance < 0.015) return;
     state.btcBalance -= 0.015;
-    state.weldCooldown = 15;
+    state.weldCooldown = 15 * state.getEffectiveCooldownMult('weld');
     state.bunkerHp = Math.min(state.bunkerMaxHp, state.bunkerHp + 260);
     baseCompound.triggerShieldPulse();
     sfx.playWallWeld();
@@ -137,10 +138,33 @@ canvas.addEventListener('pointerup', (e) => {
   const hit = sceneManager.raycastGround(e.clientX, e.clientY);
   if (!hit) return;
 
-  // 1. Check if player clicked an explosive red/yellow fuel barrel along the avenues
+  // 1. Check if player clicked a mid-wave Parachute Supply Crate on the avenue
+  const crateHit = sceneManager.getCityEnv().collectSupplyCrateAt(hit, 3.6);
+  if (crateHit) {
+    sfx.playCratePickup();
+    sceneManager.spawnShockwave(crateHit.pos, 0x10b981, 3.2);
+    sceneManager.spawnParticles(crateHit.pos.clone().add(new THREE.Vector3(0, 0.9, 0)), 0xfbbf24, 14);
+    if (crateHit.reward === 'ammo') {
+      state.ammo += 300;
+      combatFX.spawnFloatingText(crateHit.pos, '📦 +300 AMMO!', '#38bdf8', true);
+      state.addLog('📦 Supply Crate claimed: +300 Smart Ammo rounds!', 'drone');
+    } else if (crateHit.reward === 'btc') {
+      state.btcBalance += 0.0250;
+      state.totalBtcMined += 0.0250;
+      combatFX.spawnFloatingText(crateHit.pos, '₿ +0.0250 BTC!', '#fbbf24', true);
+      state.addLog('📦 Supply Crate claimed: +₿0.0250 Bitcoin cache!', 'btc');
+    } else {
+      state.batteryKwh = Math.min(state.batteryMaxKwh, state.batteryKwh + 25);
+      combatFX.spawnFloatingText(crateHit.pos, '🔋 +25 kWh CELL!', '#34d399', true);
+      state.addLog('📦 Supply Crate claimed: +25 kWh emergency battery cell!', 'energy');
+    }
+    return;
+  }
+
+  // 2. Check if player clicked an explosive red/yellow fuel barrel along the avenues
   const barrelHit = sceneManager.getCityEnv().detonateBarrelAt(hit, 3.0);
   if (barrelHit) {
-    const hits = zombieSystem.applyAoEExplosion(barrelHit.pos, 7.8, 230, 5.5, state);
+    const hits = zombieSystem.applyAoEExplosion(barrelHit.pos, 7.8, 230 * state.perkDamageMult, 5.5, state);
     sfx.playExplosion();
     combatFX.spawnFloatingText(
       barrelHit.pos.clone().add(new THREE.Vector3(0, 2.0, 0)),
@@ -152,7 +176,7 @@ canvas.addEventListener('pointerup', (e) => {
     return;
   }
 
-  // 2. Otherwise set AI Turret Focus-Fire Target Ping during combat
+  // 3. Otherwise set AI Turret Focus-Fire Target Ping during combat
   if (state.phase === 'combat') {
     state.focusPingPos = { x: hit.x, z: hit.z };
     state.focusPingTimer = 8.0;
@@ -170,6 +194,7 @@ canvas.addEventListener('pointerup', (e) => {
 let lastTime = performance.now();
 let prevPhase: GameState['phase'] = state.phase;
 let prevCombo = 0;
+let supplyCrateTimer = -1;
 
 function animate(now: number): void {
   requestAnimationFrame(animate);
@@ -177,8 +202,8 @@ function animate(now: number): void {
   const rawDt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
 
-  // Freeze simulation delta when paused
-  const dt = state.isPaused ? 0 : rawDt;
+  // Freeze simulation delta when paused, scale by 1x/2x gameSpeed when active
+  const dt = state.isPaused ? 0 : rawDt * state.gameSpeed;
 
   if (!state.isPaused && state.phase === 'prep') {
     state.prepTimer -= dt;
@@ -187,16 +212,28 @@ function animate(now: number): void {
     }
   }
 
-  // Respawn explosive fuel barrels & clear old focus ping when transitioning into a new wave
+  // Respawn explosive fuel barrels & schedule mid-wave Supply Crate when transitioning into a new wave
   if (prevPhase !== state.phase) {
     if (state.phase === 'combat') {
       sceneManager.getCityEnv().respawnBarrels();
+      supplyCrateTimer = 6.5;
     } else if (state.phase === 'prep') {
       state.focusPingPos = null;
       state.focusPingTimer = 0;
+      supplyCrateTimer = -1;
       combatFX.clearFocusPing();
     }
     prevPhase = state.phase;
+  }
+
+  if (!state.isPaused && state.phase === 'combat' && supplyCrateTimer > 0) {
+    supplyCrateTimer -= dt;
+    if (supplyCrateTimer <= 0) {
+      supplyCrateTimer = -1;
+      sceneManager.getCityEnv().spawnSupplyCrate();
+      sfx.playDroneDispatch();
+      state.addLog('📦 SUPPLY CRATE DROPPED — Click the glowing parachute on the avenue to claim!', 'drone');
+    }
   }
 
   // Clear Focus-Fire Ring when timer expires

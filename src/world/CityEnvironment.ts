@@ -58,6 +58,29 @@ export interface ExplosiveBarrel {
   alive: boolean;
 }
 
+export type SupplyCrateReward = 'ammo' | 'btc' | 'energy';
+
+export interface ActiveSupplyCrate {
+  mesh: THREE.Group;
+  pos: THREE.Vector3;
+  reward: SupplyCrateReward;
+  alive: boolean;
+  life: number;
+}
+
+interface SupplyCrateRig {
+  dropGroup: THREE.Group;
+  chuteGroup: THREE.Group;
+  crateMesh: THREE.Mesh;
+  crateMat: THREE.MeshStandardMaterial;
+  beaconMesh: THREE.Mesh;
+  beaconMat: THREE.MeshBasicMaterial;
+  ringMesh: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  age: number;
+  disposables: Array<{ dispose(): void }>;
+}
+
 export class CityEnvironment {
   private root = new THREE.Group();
   private textures: ProceduralTextures;
@@ -69,6 +92,17 @@ export class CityEnvironment {
   private searchlights: SearchlightRig[] = [];
   private barrelBeaconMats: THREE.MeshBasicMaterial[] = [];
   public explosiveBarrels: ExplosiveBarrel[] = [];
+  public activeSupplyCrate: ActiveSupplyCrate | null = null;
+  private supplyCrateRig: SupplyCrateRig | null = null;
+  private supplyParachuteTex?: THREE.CanvasTexture;
+  private supplyBoxGeo?: THREE.BoxGeometry;
+  private supplyBandGeo?: THREE.BoxGeometry;
+  private supplyLidGeo?: THREE.BoxGeometry;
+  private supplyCapGeo?: THREE.CylinderGeometry;
+  private supplyBeaconGeo?: THREE.CylinderGeometry;
+  private supplyRingGeo?: THREE.RingGeometry;
+  private supplyChuteGeo?: THREE.SphereGeometry;
+  private supplyCordGeo?: THREE.CylinderGeometry;
   private readonly darkInkEdgeMat = new THREE.LineBasicMaterial({
     color: 0x090d14,
     transparent: true,
@@ -2003,6 +2037,220 @@ export class CityEnvironment {
     }
   }
 
+  private getSupplyParachuteTexture(): THREE.CanvasTexture {
+    if (this.supplyParachuteTex) return this.supplyParachuteTex;
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    const stripes = 8;
+    const stripeW = size / stripes;
+    for (let i = 0; i < stripes; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#f8fafc' : i % 4 === 1 ? '#10b981' : '#f59e0b';
+      ctx.fillRect(i * stripeW, 0, stripeW, size);
+    }
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+    ctx.fillRect(0, size - 18, size, 18);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.supplyParachuteTex = tex;
+    return tex;
+  }
+
+  private clearSupplyCrate(): void {
+    if (this.activeSupplyCrate) {
+      this.activeSupplyCrate.mesh.visible = false;
+      this.root.remove(this.activeSupplyCrate.mesh);
+      this.activeSupplyCrate = null;
+    }
+    if (this.supplyCrateRig) {
+      for (const d of this.supplyCrateRig.disposables) {
+        d.dispose();
+      }
+      this.supplyCrateRig = null;
+    }
+  }
+
+  public spawnSupplyCrate(): void {
+    this.clearSupplyCrate();
+
+    // Pick one of the 4 avenue crosswalk approaches (r = 20.5m with slight lateral offset)
+    const lane = Math.floor(Math.random() * 4);
+    const offset = (Math.random() - 0.5) * 2.6;
+    const x = lane === 1 ? 20.5 : lane === 3 ? -20.5 : offset;
+    const z = lane === 0 ? 20.5 : lane === 2 ? -20.5 : offset;
+
+    const rewards: SupplyCrateReward[] = ['ammo', 'btc', 'energy'];
+    const reward = rewards[Math.floor(Math.random() * rewards.length)];
+
+    // Lazily allocate shared crate & parachute geometries once
+    this.supplyBoxGeo ??= new THREE.BoxGeometry(1.18, 0.88, 1.18);
+    this.supplyBandGeo ??= new THREE.BoxGeometry(1.23, 0.22, 1.23);
+    this.supplyLidGeo ??= new THREE.BoxGeometry(1.25, 0.14, 1.25);
+    this.supplyCapGeo ??= new THREE.CylinderGeometry(0.16, 0.2, 0.14, 10);
+    if (!this.supplyBeaconGeo) {
+      this.supplyBeaconGeo = new THREE.CylinderGeometry(0.18, 0.72, 14.0, 16, 1, true);
+      this.supplyBeaconGeo.translate(0, 7.0, 0);
+    }
+    if (!this.supplyRingGeo) {
+      this.supplyRingGeo = new THREE.RingGeometry(1.12, 1.48, 32);
+      this.supplyRingGeo.rotateX(-Math.PI / 2);
+    }
+    this.supplyChuteGeo ??= new THREE.SphereGeometry(
+      1.35,
+      16,
+      10,
+      0,
+      Math.PI * 2,
+      0,
+      Math.PI * 0.48
+    );
+    this.supplyCordGeo ??= new THREE.CylinderGeometry(0.015, 0.015, 2.25, 4);
+
+    const disposables: Array<{ dispose(): void }> = [];
+    const crateMat = new THREE.MeshStandardMaterial({
+      color: 0x059669,
+      emissive: 0x10b981,
+      emissiveIntensity: 0.45,
+      roughness: 0.34,
+      metalness: 0.55,
+    });
+    const goldTrimMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.35,
+      roughness: 0.32,
+      metalness: 0.65,
+    });
+    const rewardCapHex =
+      reward === 'btc' ? 0xfbbf24 : reward === 'energy' ? 0x38bdf8 : 0x34d399;
+    const capMat = new THREE.MeshBasicMaterial({ color: rewardCapHex });
+    const chuteMat = new THREE.MeshStandardMaterial({
+      map: this.getSupplyParachuteTexture(),
+      roughness: 0.65,
+      side: THREE.DoubleSide,
+    });
+    const cordMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+    const beaconMat = new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.28,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    disposables.push(crateMat, goldTrimMat, capMat, chuteMat, cordMat, beaconMat, ringMat);
+
+    const crateRoot = new THREE.Group();
+    crateRoot.position.set(x, 0, z);
+
+    // Pulsing ground landing ring
+    const ringMesh = new THREE.Mesh(this.supplyRingGeo, ringMat);
+    ringMesh.position.y = 0.06;
+    crateRoot.add(ringMesh);
+
+    // Soft vertical beacon beam
+    const beaconMesh = new THREE.Mesh(this.supplyBeaconGeo, beaconMat);
+    beaconMesh.position.y = 0.05;
+    crateRoot.add(beaconMesh);
+
+    // Descending crate + parachute assembly
+    const dropGroup = new THREE.Group();
+    dropGroup.position.y = 14.0;
+    crateRoot.add(dropGroup);
+
+    const crateMesh = new THREE.Mesh(this.supplyBoxGeo, crateMat);
+    crateMesh.position.y = 0.46;
+    crateMesh.castShadow = true;
+    crateMesh.receiveShadow = true;
+    dropGroup.add(crateMesh);
+
+    const bandMesh = new THREE.Mesh(this.supplyBandGeo, goldTrimMat);
+    bandMesh.position.y = 0;
+    crateMesh.add(bandMesh);
+
+    const lidMesh = new THREE.Mesh(this.supplyLidGeo, goldTrimMat);
+    lidMesh.position.y = 0.44;
+    crateMesh.add(lidMesh);
+
+    const capMesh = new THREE.Mesh(this.supplyCapGeo, capMat);
+    capMesh.position.y = 0.54;
+    crateMesh.add(capMesh);
+
+    // White-striped open parachute canopy & 4 suspension cords
+    const chuteGroup = new THREE.Group();
+    chuteGroup.position.y = 2.85;
+    dropGroup.add(chuteGroup);
+
+    const canopy = new THREE.Mesh(this.supplyChuteGeo, chuteMat);
+    canopy.position.y = 0.05;
+    canopy.castShadow = true;
+    chuteGroup.add(canopy);
+
+    const cornerOffsets: [number, number][] = [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ];
+    for (const [cx, cz] of cornerOffsets) {
+      const cord = new THREE.Mesh(this.supplyCordGeo, cordMat);
+      cord.position.set(cx * 0.68, -0.95, cz * 0.68);
+      cord.rotation.z = cx * 0.22;
+      cord.rotation.x = -cz * 0.22;
+      chuteGroup.add(cord);
+    }
+
+    this.root.add(crateRoot);
+
+    this.activeSupplyCrate = {
+      mesh: crateRoot,
+      pos: new THREE.Vector3(x, 0, z),
+      reward,
+      alive: true,
+      life: 18.0,
+    };
+    this.supplyCrateRig = {
+      dropGroup,
+      chuteGroup,
+      crateMesh,
+      crateMat,
+      beaconMesh,
+      beaconMat,
+      ringMesh,
+      ringMat,
+      age: 0,
+      disposables,
+    };
+  }
+
+  public collectSupplyCrateAt(
+    pos: THREE.Vector3,
+    radius: number
+  ): { reward: SupplyCrateReward; pos: THREE.Vector3 } | null {
+    if (!this.activeSupplyCrate || !this.activeSupplyCrate.alive) return null;
+    const dist = Math.hypot(
+      this.activeSupplyCrate.pos.x - pos.x,
+      this.activeSupplyCrate.pos.z - pos.z
+    );
+    if (dist > radius) return null;
+
+    const reward = this.activeSupplyCrate.reward;
+    const collectedPos = this.activeSupplyCrate.pos.clone();
+    this.activeSupplyCrate.alive = false;
+    this.clearSupplyCrate();
+    return { reward, pos: collectedPos };
+  }
+
   private addFireEffect(
     parent: THREE.Object3D,
     x: number,
@@ -2376,6 +2624,45 @@ export class CityEnvironment {
     const blinkOn = Math.floor(nowSec * 1.9) % 2 === 0;
     for (const hz of this.hazardLights) {
       hz.visible = blinkOn;
+    }
+
+    // Animate Mid-Wave Airdrop Supply Crate (1.2s parachute descent, beacon spin/pulse, 18s expiry)
+    if (this.activeSupplyCrate && this.activeSupplyCrate.alive && this.supplyCrateRig) {
+      this.activeSupplyCrate.life -= dt;
+      if (this.activeSupplyCrate.life <= 0) {
+        this.clearSupplyCrate();
+      } else {
+        const rig = this.supplyCrateRig;
+        rig.age += dt;
+
+        if (rig.age < 1.2) {
+          const dropT = rig.age / 1.2;
+          const eased = 1 - Math.pow(1 - dropT, 2.4);
+          rig.dropGroup.position.y = (1 - eased) * 14.0;
+          rig.dropGroup.rotation.z = Math.sin(rig.age * 5.0) * (1 - dropT) * 0.14;
+        } else {
+          rig.dropGroup.position.y = 0.08 + Math.sin(nowSec * 3.2) * 0.06;
+          rig.dropGroup.rotation.z = 0;
+          const postAge = rig.age - 1.2;
+          const chuteScaleY = Math.max(0.28, 1.0 - postAge * 0.45);
+          rig.chuteGroup.scale.set(1.0 + (1.0 - chuteScaleY) * 0.18, chuteScaleY, 1.0 + (1.0 - chuteScaleY) * 0.18);
+          rig.chuteGroup.position.y = 2.85 - (1.0 - chuteScaleY) * 1.15;
+          rig.chuteGroup.rotation.z = Math.sin(nowSec * 2.2) * 0.08;
+        }
+
+        rig.crateMesh.rotation.y += dt * 0.65;
+
+        const urgency =
+          this.activeSupplyCrate.life < 3.5 ? 0.45 + 0.55 * Math.sin(nowSec * 16.0) : 1.0;
+        rig.beaconMesh.rotation.y += dt * 1.4;
+        rig.beaconMat.opacity = (0.24 + Math.sin(nowSec * 4.5) * 0.08) * urgency;
+
+        const ringPulse = 1.0 + Math.sin(nowSec * 5.5) * 0.15;
+        rig.ringMesh.scale.setScalar(ringPulse);
+        rig.ringMesh.rotation.z += dt * 1.2;
+        rig.ringMat.opacity = (0.72 + Math.sin(nowSec * 5.5) * 0.2) * urgency;
+        rig.crateMat.emissiveIntensity = 0.42 + Math.sin(nowSec * 4.0) * 0.18;
+      }
     }
   }
 }
