@@ -2073,6 +2073,88 @@ html {
   display: none;
 }
 
+@media (max-width: 1400px) and (min-width: 1181px) {
+  #top-hud {
+    left: 6px;
+    right: 6px;
+    gap: 5px;
+  }
+  .hud-cluster {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .brand-logo-compact {
+    font-size: 0.78rem;
+    gap: 4px;
+  }
+  .wall-hp-pill {
+    padding: 2px 5px;
+    gap: 4px;
+  }
+  .wall-hp-meta {
+    font-size: 0.6rem;
+  }
+  .mini-hp-track {
+    width: 40px;
+  }
+  .wave-badge,
+  .fps-badge {
+    font-size: 0.58rem;
+    padding: 2px 5px;
+  }
+  .score-pill {
+    font-size: 0.62rem;
+    padding: 2px 5px;
+    gap: 3px;
+  }
+  .score-pill strong {
+    font-size: 0.7rem;
+  }
+  .hud-center {
+    padding: 0 5px 0 7px;
+    gap: 4px;
+  }
+  .day-night-pill {
+    font-size: 0.64rem;
+    gap: 4px;
+  }
+  .diff-btn {
+    padding: 0 5px;
+    font-size: 0.56rem;
+    height: 22px;
+  }
+  .hud-right {
+    gap: 4px;
+    padding: 0 5px;
+  }
+  .res-pill {
+    padding: 3px 5px;
+    gap: 4px;
+  }
+  .res-text {
+    gap: 3px;
+  }
+  .res-val {
+    font-size: 0.66rem;
+  }
+  .res-unit {
+    font-size: 0.54rem;
+  }
+  .res-sub {
+    font-size: 0.56rem;
+  }
+  .speed-toggle-btn,
+  .shop-toggle-btn,
+  .menu-trigger-btn {
+    padding: 4px 6px;
+    font-size: 0.62rem;
+  }
+  .speed-toggle-btn kbd,
+  .shop-toggle-btn kbd {
+    font-size: 0.52rem;
+  }
+}
+
 @media (max-width: 1180px) and (min-width: 821px) {
   #top-hud {
     left: 6px;
