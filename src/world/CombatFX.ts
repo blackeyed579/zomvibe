@@ -168,10 +168,9 @@ export class CombatFX {
   private static readonly MAX_CASINGS = 32;
   private static readonly MAX_SMOKE = 48;
   private static readonly MAX_DECALS = 56;
-  private static readonly MAX_FIRE_LIGHTS = 3;
   private static readonly MAX_MUZZLE_BURSTS = 24;
   private static readonly MAX_LIGHTNING_ARCS = 120;
-  private static readonly MAX_POPUPS = 14;
+  private static readonly MAX_POPUPS = 10;
 
   // Focus-Fire Ping Ring
   private pingGroup: THREE.Group;
@@ -940,14 +939,8 @@ export class CombatFX {
       });
     }
 
-    // Cap active fire PointLights at 3 for 60fps performance
-    const activeLights = this.firePatches.reduce((acc, p) => acc + (p.light ? 1 : 0), 0);
-    let light: THREE.PointLight | null = null;
-    if (activeLights < CombatFX.MAX_FIRE_LIGHTS) {
-      light = new THREE.PointLight(0xff6b1a, 7.2, 24, 1.6);
-      light.position.set(0, 2.2, 0);
-      group.add(light);
-    }
+    // Zero runtime PointLight allocs (prevents WebGL shader recompiles)
+    const light: THREE.PointLight | null = null;
 
     this.scene.add(group);
     this.firePatches.push({
@@ -1135,9 +1128,8 @@ export class CombatFX {
    * (r = 7m -> 28m) + cross-ring arcs + expanding 3D Cyan Electric Shockwave Dome + Tesla Spire Flash.
    */
   public spawnEmpArcRing(origin = new THREE.Vector3(0, 3.4, 0)): void {
-    const boltCount = 14;
+    const boltCount = 8;
     const innerPts: THREE.Vector3[] = [];
-    const midPts: THREE.Vector3[] = [];
 
     for (let i = 0; i < boltCount; i++) {
       const angle = (i / boltCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.1;
@@ -1145,36 +1137,29 @@ export class CombatFX {
       const sin = Math.sin(angle);
 
       const inner = new THREE.Vector3(cos * 7.0, 1.85, sin * 7.0);
-      const mid = new THREE.Vector3(cos * 17.5, 1.15, sin * 17.5);
       const outer = new THREE.Vector3(cos * 28.0, 0.55, sin * 28.0);
 
       innerPts.push(inner);
-      midPts.push(mid);
 
       // Radial jagged street bolt (7m -> 28m)
-      this.spawnLightningArc(inner, outer, 0.48);
-
-      // Spire feeder bolts from central Tesla Spire
-      if (i % 2 === 0) {
-        this.spawnLightningArc(origin, inner, 0.48);
-      }
+      this.spawnLightningArc(inner, outer, 0.42);
     }
 
-    // Shock lattice cross-rings at r=7m and r=17.5m
-    for (let i = 0; i < boltCount; i++) {
-      const next = (i + 1) % boltCount;
-      this.spawnLightningArc(innerPts[i], innerPts[next], 0.48);
-      this.spawnLightningArc(midPts[i], midPts[next], 0.48);
+    // Compact cross-ring arcs (kept to <= 10 bolts total with radial arcs)
+    for (let i = 0; i < 2; i++) {
+      const a = i * 4;
+      const b = (a + 1) % boltCount;
+      this.spawnLightningArc(innerPts[a], innerPts[b], 0.36);
     }
 
-    // Massive expanding 3D Cyan Electric Shockwave Dome + Ring (r = 2.5m -> 28m over 0.58s) + Tesla Spire Flash
+    // Crisp translucent Cyan Electric Shockwave Dome + Ring (balanced opacity so battlefield stays readable)
     const empGroup = new THREE.Group();
     empGroup.position.set(origin.x, 0.08, origin.z);
 
     const domeMat = new THREE.MeshBasicMaterial({
       color: 0x22d3ee,
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.22,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -1185,7 +1170,7 @@ export class CombatFX {
     const innerMat = new THREE.MeshBasicMaterial({
       color: 0xe0f2fe,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.1,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -1196,7 +1181,7 @@ export class CombatFX {
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0x67e8f9,
       transparent: true,
-      opacity: 0.98,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -1208,18 +1193,15 @@ export class CombatFX {
     const spireMat = new THREE.MeshBasicMaterial({
       color: 0xe0f2fe,
       transparent: true,
-      opacity: 0.98,
+      opacity: 0.55,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const spireMesh = new THREE.Mesh(this.fireballSphereGeo, spireMat);
     spireMesh.position.y = Math.max(0.5, origin.y);
-    spireMesh.scale.setScalar(2.4);
+    spireMesh.scale.setScalar(2.1);
 
-    const light = new THREE.PointLight(0x38bdf8, 12.0, 46, 1.4);
-    light.position.set(0, Math.max(2.0, origin.y), 0);
-
-    empGroup.add(domeMesh, innerMesh, ringMesh, spireMesh, light);
+    empGroup.add(domeMesh, innerMesh, ringMesh, spireMesh);
     this.scene.add(empGroup);
     this.shockDomes.push({
       group: empGroup,
@@ -1231,12 +1213,12 @@ export class CombatFX {
       ringMat,
       spireMesh,
       spireMat,
-      light,
-      baseLightIntensity: 12.0,
+      light: null,
+      baseLightIntensity: 0,
       startRadius: 2.5,
       endRadius: 28.0,
       age: 0,
-      duration: 0.65,
+      duration: 0.48,
     });
   }
 

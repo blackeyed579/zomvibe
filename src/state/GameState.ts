@@ -126,6 +126,11 @@ export class GameState {
   public batteryMaxKwh = 65.0;
   public isBlackout = false;
   public autoEcoTriggeredThisWave = false;
+  public autoEcoActive = false;
+  public preAutoEcoThrottle: number | null = null;
+  public autoSlowdownTriggeredThisWave = false;
+  private highScoreDirty = false;
+  private lastHighScoreSaveMs = 0;
 
   // Live Performance Telemetry
   public fps = 60;
@@ -223,7 +228,7 @@ export class GameState {
     }
   }
 
-  public saveHighScores(): void {
+  public saveHighScores(force = false): void {
     const rec = this.highScores[this.difficulty];
     let updated = false;
     if (this.score > rec.bestScore) {
@@ -248,14 +253,24 @@ export class GameState {
       updated = true;
     }
     if (updated) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.highScores));
-      } catch {
-        // Ignore storage quota errors
-      }
-      if (this.onHighScoreChanged) {
-        this.onHighScoreChanged(this.difficulty, rec, this.highScores);
-      }
+      this.highScoreDirty = true;
+    }
+    if (!this.highScoreDirty) return;
+
+    const nowMs = performance.now();
+    if (!force && nowMs - this.lastHighScoreSaveMs < 2000) {
+      return;
+    }
+
+    this.highScoreDirty = false;
+    this.lastHighScoreSaveMs = nowMs;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.highScores));
+    } catch {
+      // Ignore storage quota errors
+    }
+    if (this.onHighScoreChanged) {
+      this.onHighScoreChanged(this.difficulty, rec, this.highScores);
     }
   }
 
@@ -343,6 +358,10 @@ export class GameState {
     this.batteryKwh = 58.0;
     this.isBlackout = false;
     this.autoEcoTriggeredThisWave = false;
+    this.autoEcoActive = false;
+    this.preAutoEcoThrottle = null;
+    this.autoSlowdownTriggeredThisWave = false;
+    this.highScoreDirty = false;
 
     this.minerLevel = 1;
     this.minerThrottle = 1.0;
@@ -547,18 +566,59 @@ export class GameState {
     const timeCompression = 0.22;
     this.batteryKwh += this.netKw * timeCompression * dt;
 
-    // Smart Auto-Eco protection: gently throttle ASIC miners to 25% if battery dips below 24% during night combat
+    // Smart Auto-Eco protection & automatic recovery when daylight/battery stabilizes
     if (this.phase === 'prep') {
       this.autoEcoTriggeredThisWave = false;
-    } else if (
-      !this.autoEcoTriggeredThisWave &&
-      this.batteryKwh < this.batteryMaxKwh * 0.24 &&
-      this.minerThrottle > 0.25 &&
-      this.netKw < 0
-    ) {
-      this.autoEcoTriggeredThisWave = true;
-      this.minerThrottle = 0.25;
-      this.addLog('🔋 Auto-Eco: ASIC miners throttled to 25% to protect turret power!', 'energy');
+      this.autoSlowdownTriggeredThisWave = false;
+      if (this.autoEcoActive && this.preAutoEcoThrottle !== null) {
+        this.minerThrottle = this.preAutoEcoThrottle;
+        this.autoEcoActive = false;
+        this.preAutoEcoThrottle = null;
+        this.addLog(
+          `☀️ Auto-Eco cleared: ASIC miners restored to ${Math.round(this.minerThrottle * 100)}%!`,
+          'energy'
+        );
+      }
+    } else {
+      if (
+        !this.autoEcoTriggeredThisWave &&
+        this.batteryKwh < this.batteryMaxKwh * 0.24 &&
+        this.minerThrottle > 0.25 &&
+        this.netKw < 0
+      ) {
+        this.autoEcoTriggeredThisWave = true;
+        this.autoEcoActive = true;
+        this.preAutoEcoThrottle = this.minerThrottle;
+        this.minerThrottle = 0.25;
+        this.addLog(
+          '🔋 Auto-Eco: ASIC miners throttled to 25% to protect turret power (auto-restores at dawn).',
+          'energy'
+        );
+      } else if (
+        this.autoEcoActive &&
+        this.preAutoEcoThrottle !== null &&
+        this.batteryKwh >= this.batteryMaxKwh * 0.55 &&
+        this.netKw > 0
+      ) {
+        this.minerThrottle = this.preAutoEcoThrottle;
+        this.autoEcoActive = false;
+        this.preAutoEcoThrottle = null;
+        this.addLog(
+          `☀️ Auto-Eco cleared: ASIC miners restored to ${Math.round(this.minerThrottle * 100)}%!`,
+          'energy'
+        );
+      }
+
+      // Auto-Slowdown Safety Net on 2x speed during critical danger
+      if (
+        this.gameSpeed === 2 &&
+        !this.autoSlowdownTriggeredThisWave &&
+        (this.bunkerHp < this.bunkerMaxHp * 0.35 || this.batteryKwh < 6.0)
+      ) {
+        this.gameSpeed = 1;
+        this.autoSlowdownTriggeredThisWave = true;
+        this.addLog('⏱️ Critical Alert: Auto-slowed to 1× speed for tactical control!', 'warn');
+      }
     }
 
     if (this.batteryKwh <= 0) {

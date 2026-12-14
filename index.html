@@ -113,8 +113,8 @@
             <path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
           </svg>
           <div class="res-text">
-            <strong class="res-val ammo-val" id="hud-ammo-count">650</strong>
-            <span class="res-sub" id="hud-turret-count">2/8</span>
+            <span class="res-val ammo-val"><strong id="hud-ammo-count">650</strong> <small class="res-unit">AMMO</small></span>
+            <span class="res-sub" id="hud-turret-count">2/8 TOWERS</span>
           </div>
         </div>
 
@@ -132,8 +132,11 @@
       </div>
     </header>
 
-    <!-- TOP-CENTER STACK: WAVE EVENT + KILL STREAK COMBO + CRITICAL ALERTS -->
+    <!-- TOP-CENTER STACK: QUICK LAUNCH + WAVE EVENT + KILL STREAK COMBO + CRITICAL ALERTS -->
     <div id="top-center-stack">
+      <button id="hud-quick-launch" class="quick-launch-pill hidden" type="button">
+        ☀️ NIGHT IN 26s · 16 ZOMBIES — 🚨 LAUNCH (+₿0.0080)
+      </button>
       <div id="hud-event-pill" class="hidden"></div>
       <div id="hud-combo-badge" class="hidden">🔥 3x STREAK • 1.0x PTS</div>
       <div id="alert-banner" class="hidden">LOW BATTERY kWh — THROTTLE BITCOIN MINERS OR UPGRADE SOLAR</div>
@@ -154,7 +157,10 @@
       <!-- COMPACT GRID & AI CONTROL STRIP -->
       <div class="shop-grid-strip">
         <div class="grid-strip-row">
-          <label for="miner-throttle">ASIC <strong id="miner-throttle-val">100%</strong></label>
+          <label for="miner-throttle">
+            ASIC <strong id="miner-throttle-val">100%</strong>
+            <span id="auto-eco-badge" class="auto-eco-badge hidden">AUTO-ECO</span>
+          </label>
           <input type="range" id="miner-throttle" min="0" max="100" step="5" value="100" />
           <span class="grid-draw-chip" id="hud-miner-kw">6.0 kW</span>
         </div>
@@ -391,7 +397,10 @@
         <button class="mobile-close-btn" id="btn-close-grid-mobile" type="button">✕</button>
       </div>
       <div class="mob-pop-row">
-        <label for="mob-miner-throttle">ASIC Mining Power: <strong id="mob-miner-throttle-val">100%</strong></label>
+        <label for="mob-miner-throttle">
+          ASIC Mining Power: <strong id="mob-miner-throttle-val">100%</strong>
+          <span id="mob-auto-eco-badge" class="auto-eco-badge hidden">AUTO-ECO</span>
+        </label>
         <input type="range" id="mob-miner-throttle" min="0" max="100" step="5" value="100" />
       </div>
       <div class="mob-pop-row">
@@ -484,6 +493,17 @@
               <button type="button" class="menu-speed-btn" data-speed="2">2× TURBO</button>
             </div>
           </div>
+          <div class="menu-control-group menu-gfx-group">
+            <span class="menu-control-label">🖥️ GRAPHICS MODE</span>
+            <div class="menu-speed-pills">
+              <button type="button" class="menu-gfx-btn active" id="btn-gfx-smooth" data-gfx="smooth">SMOOTH</button>
+              <button type="button" class="menu-gfx-btn" id="btn-gfx-bloom" data-gfx="bloom">BLOOM</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="menu-hotkeys-strip">
+          <strong>CONTROLS:</strong> [1–4] Abilities · [B] Shop · [F] 1×/2× · [Esc] Pause · Click Road: Focus Fire / Barrels / Supply Crates · Drag/Wheel: Camera
         </div>
 
         <div class="menu-section">

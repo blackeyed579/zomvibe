@@ -773,7 +773,6 @@ export class CityEnvironment {
             ((col + row) % 2 - 0.5) * 0.08
           );
           bag.rotation.y = ((col % 3) - 1) * 0.08;
-          bag.castShadow = true;
           bag.receiveShadow = true;
           sbGroup.add(bag);
         }
@@ -796,7 +795,6 @@ export class CityEnvironment {
         const post = new THREE.Mesh(fencePostGeo, steelMat);
         post.position.set(px, 0.66, 0);
         post.rotation.z = px === 0 ? 0.04 : -0.05;
-        post.castShadow = true;
         fw.add(post);
       }
       for (const wy of [0.42, 0.82, 1.18]) {
@@ -881,7 +879,6 @@ export class CityEnvironment {
         const barrier = new THREE.Mesh(barrierGeo, sidewalkMat);
         barrier.position.set(bx, 0.425, 21.5);
         barrier.rotation.y = bx < 0 ? 0.34 : -0.22;
-        barrier.castShadow = true;
         barrier.receiveShadow = true;
         this.addDarkOutline(barrier, barrierEdgeGeo);
         roadGroup.add(barrier);
@@ -925,10 +922,8 @@ export class CityEnvironment {
       }
       const base = new THREE.Mesh(coneBaseGeo, rubberMat);
       base.position.y = 0.022;
-      base.castShadow = true;
       const body = new THREE.Mesh(coneBodyGeo, coneOrangeMat);
       body.position.y = 0.29;
-      body.castShadow = true;
       const band = new THREE.Mesh(coneBandGeo, coneBandMat);
       band.position.y = 0.34;
       cGroup.add(base, body, band);
@@ -952,13 +947,11 @@ export class CityEnvironment {
       for (const rx of [-0.42, 0, 0.42]) {
         const r = new THREE.Mesh(runnerGeo, woodDarkMat);
         r.position.set(rx, 0.038, 0);
-        r.castShadow = true;
         pGroup.add(r);
       }
       for (let s = -2; s <= 2; s++) {
         const p = new THREE.Mesh(plankGeo, woodMat);
         p.position.set(0, 0.095, s * 0.21);
-        p.castShadow = true;
         pGroup.add(p);
       }
       roadGroup.add(pGroup);
@@ -971,13 +964,11 @@ export class CityEnvironment {
     const crate1 = new THREE.Mesh(crateGeo, crateOliveMat);
     crate1.position.set(4.15, 0.38, 25.3);
     crate1.rotation.set(0.04, 0.4, -0.06);
-    crate1.castShadow = true;
     roadGroup.add(crate1);
 
     const crate2 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.4, 0.48), woodMat);
     crate2.position.set(-4.35, 0.28, 23.8);
     crate2.rotation.y = -0.32;
-    crate2.castShadow = true;
     roadGroup.add(crate2);
 
     // Parade / evacuation debris (scattered paper flyers, weathered newspapers, tattered banners & confetti/streamers)
@@ -1181,7 +1172,6 @@ export class CityEnvironment {
         // Tall steel streetlamp pole
         const pole = new THREE.Mesh(poleGeo, poleMat);
         pole.position.y = 3.1;
-        pole.castShadow = true;
         lampUnit.add(pole);
 
         // Cantilever arm reaching over the asphalt lane
@@ -1225,13 +1215,8 @@ export class CityEnvironment {
         pool.visible = false;
         lampUnit.add(pool);
 
-        // Real warm PointLight on the 2 closest streetlamps per avenue (off during daylight)
-        let pointLight: THREE.PointLight | undefined;
-        if (idx < 2) {
-          pointLight = new THREE.PointLight(0xffcb78, 0.0, 23, 1.45);
-          pointLight.position.set(inwardDir * 1.65, 5.4, 0);
-          lampUnit.add(pointLight);
-        }
+        // Keep 0 per-streetlamp PointLights for 60fps shader speed (cones + additive pools light night avenues)
+        const pointLight: THREE.PointLight | undefined = undefined;
 
         avenueGroup.add(lampUnit);
         this.streetLights.push({
@@ -1272,7 +1257,6 @@ export class CityEnvironment {
     // Skid base & vibration pads / wheels
     const skid = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.05, 0.58), frameMat);
     skid.position.y = 0.08;
-    skid.castShadow = true;
     gen.add(skid);
 
     const wheelGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.06, 10);
@@ -1289,7 +1273,6 @@ export class CityEnvironment {
       for (const cz of [-0.26, 0.26]) {
         const post = new THREE.Mesh(postGeo, frameMat);
         post.position.set(cx, 0.37, cz);
-        post.castShadow = true;
         gen.add(post);
       }
     }
@@ -1313,7 +1296,6 @@ export class CityEnvironment {
     // Engine block & alternator drum inside cage
     const engine = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.36), ironMat);
     engine.position.set(-0.1, 0.25, 0);
-    engine.castShadow = true;
     gen.add(engine);
 
     const alternator = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.24, 10), ironMat);
@@ -1324,7 +1306,6 @@ export class CityEnvironment {
     // Top yellow/red diesel fuel tank + chrome filler cap
     const tank = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.16, 0.44), tankRedMat);
     tank.position.set(-0.04, 0.53, 0);
-    tank.castShadow = true;
     gen.add(tank);
 
     const tankTrim = new THREE.Mesh(new THREE.BoxGeometry(0.59, 0.055, 0.45), tankYellowMat);
@@ -1460,10 +1441,6 @@ export class CityEnvironment {
       pool.visible = false;
       tripod.add(pool);
 
-      const pointLight = new THREE.PointLight(0xffd68a, 0.0, 21, 1.4);
-      pointLight.position.set(0, 3.2, 5.2);
-      tripod.add(pointLight);
-
       this.root.add(tripod);
       this.streetLights.push({
         bulbMat,
@@ -1471,7 +1448,7 @@ export class CityEnvironment {
         coneMesh: cone,
         poolMat,
         poolMesh: pool,
-        pointLight,
+        pointLight: undefined,
         baseIntensity: 2.35,
         baseConeOpacity,
         basePoolOpacity,
@@ -1717,7 +1694,6 @@ export class CityEnvironment {
         );
         chunk.scale.set(0.7 + (r % 3) * 0.45, 0.45 + (r % 2) * 0.35, 0.75 + (r % 2) * 0.4);
         chunk.rotation.set(r * 0.7, r * 1.1, r * 0.4);
-        chunk.castShadow = true;
         chunk.receiveShadow = true;
         bGroup.add(chunk);
       }
@@ -1875,7 +1851,6 @@ export class CityEnvironment {
           );
           branch.rotation.z = -Math.cos(bAngle) * 0.78;
           branch.rotation.x = Math.sin(bAngle) * 0.78;
-          branch.castShadow = true;
           tree.add(branch);
         }
       } else {
@@ -2075,11 +2050,16 @@ export class CityEnvironment {
   public spawnSupplyCrate(): void {
     this.clearSupplyCrate();
 
-    // Pick one of the 4 avenue crosswalk approaches (r = 20.5m with slight lateral offset)
-    const lane = Math.floor(Math.random() * 4);
-    const offset = (Math.random() - 0.5) * 2.6;
-    const x = lane === 1 ? 20.5 : lane === 3 ? -20.5 : offset;
-    const z = lane === 0 ? 20.5 : lane === 2 ? -20.5 : offset;
+    // Pick one of 3 unobstructed mid-avenue positions (avoids bottom-left HUD & right shop drawer)
+    const cleanSpots: [number, number][] = [
+      [0, -18.5],
+      [18.5, 0],
+      [-17.8, -2.2],
+      [2.2, -18.2],
+    ];
+    const [bx, bz] = cleanSpots[Math.floor(Math.random() * cleanSpots.length)];
+    const x = bx + (Math.random() - 0.5) * 1.4;
+    const z = bz + (Math.random() - 0.5) * 1.4;
 
     const rewards: SupplyCrateReward[] = ['ammo', 'btc', 'energy'];
     const reward = rewards[Math.floor(Math.random() * rewards.length)];
@@ -2311,12 +2291,7 @@ export class CityEnvironment {
       });
     }
 
-    let light: THREE.PointLight | undefined;
-    if (withPointLight) {
-      light = new THREE.PointLight(0xff6b1a, 2.5, 16, 1.5);
-      light.position.set(x, y + 1.1 * scale, z);
-      parent.add(light);
-    }
+    const light: THREE.PointLight | undefined = withPointLight ? undefined : undefined;
 
     this.fireEmitters.push({
       flames,
@@ -2484,7 +2459,6 @@ export class CityEnvironment {
       for (const wz of [-len * 0.31, len * 0.31]) {
         const tire = new THREE.Mesh(tireGeo, tireMat);
         tire.position.set(wx, 0.42, wz);
-        tire.castShadow = true;
         const rim = new THREE.Mesh(rimGeo, chromeMat);
         rim.position.set(wx, 0.42, wz);
         car.add(tire, rim);

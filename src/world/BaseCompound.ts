@@ -353,14 +353,12 @@ export class BaseCompound {
       for (const rx of [-0.46, 0, 0.46]) {
         const runner = new THREE.Mesh(runnerGeo, woodMatB);
         runner.position.set(rx, 0.04, 0);
-        runner.castShadow = true;
         runner.receiveShadow = true;
         pGroup.add(runner);
       }
       for (let s = -2; s <= 2; s++) {
         const plank = new THREE.Mesh(plankGeo, s % 2 === 0 ? woodMatA : woodMatB);
         plank.position.set(0, 0.1, s * 0.22);
-        plank.castShadow = true;
         plank.receiveShadow = true;
         pGroup.add(plank);
       }
@@ -393,21 +391,18 @@ export class BaseCompound {
       const c1 = new THREE.Mesh(bigCrateGeo, idx % 2 === 0 ? crateOliveMat : woodMatA);
       c1.position.set(-0.18, baseY + 0.28, 0.05);
       c1.rotation.y = 0.08;
-      c1.castShadow = true;
       c1.receiveShadow = true;
       cGroup.add(c1);
 
       const c2 = new THREE.Mesh(smallCrateGeo, crateSlateMat);
       c2.position.set(0.32, baseY + 0.21, -0.14);
       c2.rotation.y = -0.24;
-      c2.castShadow = true;
       c2.receiveShadow = true;
       cGroup.add(c2);
 
       const c3 = new THREE.Mesh(smallCrateGeo, woodMatB);
       c3.position.set(-0.14, baseY + 0.56 + 0.21, 0.02);
       c3.rotation.y = 0.32;
-      c3.castShadow = true;
       cGroup.add(c3);
 
       this.root.add(cGroup);

@@ -681,7 +681,7 @@ export class ZombieSystem {
         '#ff6a00',
         true
       );
-    } else {
+    } else if (z.kind === 'brute' || this.zombies.length <= 20 || state.zombiesKilled % 3 === 0) {
       this.combatFX?.spawnFloatingText?.(this.tmpVecC, `+₿${btcEarned.toFixed(4)}`, '#fbbf24');
     }
 

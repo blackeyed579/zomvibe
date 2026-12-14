@@ -37,6 +37,11 @@ export class HudController {
   private authMode: 'login' | 'register' = 'login';
   private abilityHandlers: AbilityHandlers | null = null;
   private perkModalRendered = false;
+  private lastShopInteractionMs = 0;
+  private lastSyncedSpeed: 1 | 2 | null = null;
+  private lastSyncedFps = -1;
+  private lastSyncedFrameMs = -1;
+  private pendingDiffConfirm: { mode: DifficultyMode; expiresAt: number } | null = null;
 
   constructor(
     state: GameState,
@@ -104,6 +109,7 @@ export class HudController {
       this.manualShopOverrideInCombat = willOpen;
     }
     this.el('btn-toggle-shop').classList.toggle('open', willOpen);
+    this.forceUpdate();
   }
 
   private triggerAbility(key: AbilityKey): void {
@@ -117,21 +123,33 @@ export class HudController {
         s.overclockCooldown <= 0.05 &&
         s.batteryKwh >= 5 &&
         !s.isBlackout) ||
-      (key === 'weld' && s.weldCooldown <= 0.05 && s.btcBalance >= 0.015);
+      (key === 'weld' &&
+        s.weldCooldown <= 0.05 &&
+        s.btcBalance >= 0.015 &&
+        s.bunkerHp < s.bunkerMaxHp);
 
     if (!canExecute) return;
     this.abilityHandlers?.[key]();
+    this.forceUpdate();
   }
 
   private bindEvents(): void {
+    const shopDrawer = this.el('drone-shop');
+    shopDrawer.addEventListener('pointerdown', () => {
+      this.lastShopInteractionMs = performance.now();
+    });
+
     // ASIC Miner Power Throttle Sliders (Drawer + Mobile Popover synced)
     const syncThrottle = (pct: number) => {
       this.state.minerThrottle = pct / 100;
+      this.state.autoEcoActive = false;
+      this.state.preAutoEcoThrottle = null;
       this.el<HTMLInputElement>('miner-throttle').value = String(pct);
       this.el('miner-throttle-val').textContent = `${pct}%`;
       this.el<HTMLInputElement>('mob-miner-throttle').value = String(pct);
       this.el('mob-miner-throttle-val').textContent = `${pct}%`;
       this.el('mob-grid-sub').textContent = `${pct}% ASIC`;
+      this.forceUpdate();
     };
 
     this.el<HTMLInputElement>('miner-throttle').addEventListener('input', (e) => {
@@ -152,14 +170,38 @@ export class HudController {
           `🤖 AI Turret Doctrine set to ${this.state.doctrine.toUpperCase()}.`,
           'info'
         );
+        this.forceUpdate();
       });
     });
 
-    // Difficulty Mode Buttons (Top Bar + Mobile Popover synced)
+    // Difficulty Mode Buttons (Top Bar + Mobile Popover synced, guarded mid-run)
     const diffBtns = document.querySelectorAll<HTMLButtonElement>('.diff-btn');
     diffBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         const chosen = (btn.dataset.diff as DifficultyMode) || 'normal';
+        if (chosen === this.state.difficulty) return;
+
+        const nowMs = performance.now();
+        const midRun = this.state.round > 1 || this.state.zombiesKilled > 0;
+        if (
+          midRun &&
+          (!this.pendingDiffConfirm ||
+            this.pendingDiffConfirm.mode !== chosen ||
+            nowMs > this.pendingDiffConfirm.expiresAt)
+        ) {
+          this.pendingDiffConfirm = { mode: chosen, expiresAt: nowMs + 4000 };
+          const prevMode = this.state.difficulty;
+          this.state.difficulty = chosen;
+          const previewCount = this.state.getWaveZombieCount(this.state.round);
+          this.state.difficulty = prevMode;
+          this.pushToast(
+            `⚠️ Mid-run switch to ${chosen.toUpperCase()} scales wave to ${previewCount} zombies — click ${chosen.toUpperCase()} again to confirm!`,
+            'warn'
+          );
+          return;
+        }
+
+        this.pendingDiffConfirm = null;
         diffBtns.forEach((b) => b.classList.toggle('active', b.dataset.diff === chosen));
         this.state.difficulty = chosen;
         const nextCount = this.state.getWaveZombieCount(this.state.round);
@@ -167,6 +209,7 @@ export class HudController {
           `${this.state.getDifficultyLabel()} Mode engaged — Round ${this.state.round} swarm: ${nextCount} zombies!`,
           'warn'
         );
+        this.forceUpdate();
       });
     });
 
@@ -189,8 +232,8 @@ export class HudController {
     );
     this.el('btn-ability-weld').addEventListener('click', () => this.triggerAbility('weld'));
 
-    // Launch Wave Early Button
-    this.el('btn-next-wave').addEventListener('click', () => {
+    // Launch Wave Early Button (Drawer + Quick Launch Pill)
+    const launchWave = () => {
       if (this.state.phase === 'prep' && !this.state.isPaused) {
         const earlyBonus = 0.0080;
         this.state.btcBalance += earlyBonus;
@@ -198,8 +241,11 @@ export class HudController {
         this.state.addScore(150);
         this.state.addLog(`⚡ Early Wave Launch bonus: +₿${earlyBonus.toFixed(4)}`, 'btc');
         this.zombieSystem.startWave(this.state);
+        this.forceUpdate();
       }
-    });
+    };
+    this.el('btn-next-wave').addEventListener('click', launchWave);
+    this.el('hud-quick-launch').addEventListener('click', launchWave);
 
     // Pause / Command Menu Controls
     this.el('btn-open-menu').addEventListener('click', () => this.togglePauseMenu());
@@ -219,6 +265,20 @@ export class HudController {
       });
     });
 
+    // Graphics Mode Toggles (SMOOTH vs BLOOM inside Pause Menu)
+    const gfxBtns = document.querySelectorAll<HTMLButtonElement>('.menu-gfx-btn');
+    gfxBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const useBloom = btn.dataset.gfx === 'bloom';
+        this.sceneManager.setBloomEnabled(useBloom);
+        gfxBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        this.state.addLog(
+          useBloom ? '✨ Graphics Mode: Post-Processing Bloom ON' : '⚡ Graphics Mode: Smooth 60 FPS',
+          'info'
+        );
+      });
+    });
+
     // Audio Comfort Volume Slider inside Pause Menu
     const sfxSlider = this.el<HTMLInputElement>('menu-sfx-volume');
     sfxSlider.addEventListener('input', (e) => {
@@ -232,15 +292,22 @@ export class HudController {
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+      const isTextInput =
+        (tag === 'INPUT' && (target as HTMLInputElement).type !== 'range') ||
+        tag === 'TEXTAREA' ||
+        target?.isContentEditable;
+      if (isTextInput) return;
       if (!this.el('auth-overlay').classList.contains('hidden')) return;
 
       if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
+        if (e.key !== 'Escape' && tag === 'INPUT') return;
         if (this.state.phase !== 'gameover' && !this.state.pendingPerkChoice) {
           this.togglePauseMenu();
         }
         return;
       }
+
+      if (tag === 'INPUT') return;
 
       if (e.key === 'b' || e.key === 'B') {
         if (
@@ -272,7 +339,7 @@ export class HudController {
 
     // Switch Account / Logout button inside Pause Menu
     this.el('btn-menu-logout').addEventListener('click', () => {
-      this.state.saveHighScores();
+      this.state.saveHighScores(true);
       this.auth.logout();
       this.el('pause-menu-modal').classList.add('hidden');
       this.state.isPaused = true;
@@ -357,6 +424,15 @@ export class HudController {
     this.el('mob-btn-cam').addEventListener('click', () => {
       this.sceneManager.resetCamera();
       closeMobileDrawers();
+    });
+
+    // Cleanly reset drawer/sheet state on viewport orientation or desktop<->mobile resize
+    window.addEventListener('resize', () => {
+      closeMobileDrawers();
+      if (window.innerHeight <= 500 && window.innerWidth > 820) {
+        shopEl.classList.add('collapsed');
+      }
+      this.forceUpdate();
     });
   }
 
@@ -468,10 +544,18 @@ export class HudController {
     this.state.gameSpeed = this.state.gameSpeed === 1 ? 2 : 1;
     this.state.addLog(`⏩ Simulation speed set to ${this.state.gameSpeed}×.`, 'info');
     this.syncSpeedUI();
+    this.forceUpdate();
+  }
+
+  public forceUpdate(): void {
+    this.update();
   }
 
   private syncSpeedUI(): void {
     const speed = this.state.gameSpeed;
+    if (this.lastSyncedSpeed === speed) return;
+    this.lastSyncedSpeed = speed;
+
     const speedBtn = this.el('btn-speed-toggle');
     this.el('speed-toggle-label').textContent = `${speed}×`;
     speedBtn.classList.toggle('active', speed === 2);
@@ -491,7 +575,7 @@ export class HudController {
   private setPaused(paused: boolean): void {
     if (this.state.phase === 'gameover') return;
     this.state.isPaused = paused;
-    this.state.saveHighScores();
+    this.state.saveHighScores(true);
 
     const modal = this.el('pause-menu-modal');
     const topBtn = this.el('btn-open-menu');
@@ -504,16 +588,19 @@ export class HudController {
       modal.classList.add('hidden');
       topBtn.textContent = '⏸ MENU';
     }
+    this.forceUpdate();
   }
 
   private restartGame(): void {
-    this.state.saveHighScores();
+    this.state.saveHighScores(true);
     this.zombieSystem.clearAll();
     this.state.reset();
     this.lastPhase = 'prep';
     this.manualShopOverrideInCombat = false;
     this.lastComboCount = 0;
     this.perkModalRendered = false;
+    this.lastSyncedSpeed = null;
+    this.pendingDiffConfirm = null;
 
     this.el('drone-shop').classList.remove('collapsed');
     this.el('btn-toggle-shop').classList.add('open');
@@ -551,7 +638,11 @@ export class HudController {
     const sfxPct = Math.round(s.sfxVolume * 100);
     this.el<HTMLInputElement>('menu-sfx-volume').value = String(sfxPct);
     this.el('menu-sfx-val').textContent = `${sfxPct}%`;
+    this.lastSyncedSpeed = null;
     this.syncSpeedUI();
+    document.querySelectorAll<HTMLButtonElement>('.menu-gfx-btn').forEach((btn) => {
+      btn.classList.toggle('active', (btn.dataset.gfx === 'bloom') === this.sceneManager.bloomEnabled);
+    });
 
     // Populate High Scores Table by Difficulty
     const modes: { key: DifficultyMode; label: string }[] = [
@@ -766,6 +857,8 @@ export class HudController {
         });
         break;
     }
+
+    this.forceUpdate();
   }
 
   private pickRandomPerks(count: number): CommanderPerk[] {
@@ -867,21 +960,25 @@ export class HudController {
     const currLvl = s.getCurrentLevel();
     const rInLvl = s.getRoundInLevel();
 
-    // Auto-collapse Dropship Drawer on Night Assault; auto-open on Day Prep
+    // Auto-collapse Dropship Drawer on Night Assault ONLY if player isn't actively shopping
     const shopEl = this.el('drone-shop');
     if (s.phase !== this.lastPhase) {
       if (this.lastPhase === 'prep' && s.phase === 'combat') {
-        if (!this.manualShopOverrideInCombat) {
+        const recentlyInteracted = performance.now() - this.lastShopInteractionMs < 6000;
+        if (!this.manualShopOverrideInCombat && !recentlyInteracted) {
           shopEl.classList.add('collapsed');
         }
       } else if (s.phase === 'prep') {
         this.manualShopOverrideInCombat = false;
-        shopEl.classList.remove('collapsed');
+        if (window.innerHeight > 500) {
+          shopEl.classList.remove('collapsed');
+        }
       }
       this.lastPhase = s.phase;
     }
     const shopToggleBtn = this.el('btn-toggle-shop');
-    shopToggleBtn.classList.toggle('open', !shopEl.classList.contains('collapsed'));
+    const shopIsOpen = !shopEl.classList.contains('collapsed');
+    shopToggleBtn.classList.toggle('open', shopIsOpen);
 
     // Top Bar Left: Wave Badge, Score, Wall HP
     const waveBadge = this.el('hud-wave-badge');
@@ -940,15 +1037,21 @@ export class HudController {
     this.el('miner-throttle-val').textContent = `${throttlePct}%`;
     this.el<HTMLInputElement>('mob-miner-throttle').value = String(throttlePct);
     this.el('mob-miner-throttle-val').textContent = `${throttlePct}%`;
-    this.el('mob-grid-sub').textContent = `${throttlePct}% ASIC`;
+    this.el('mob-grid-sub').textContent = s.autoEcoActive ? `${throttlePct}% ECO` : `${throttlePct}% ASIC`;
+    this.el('auto-eco-badge').classList.toggle('hidden', !s.autoEcoActive);
+    this.el('mob-auto-eco-badge').classList.toggle('hidden', !s.autoEcoActive);
 
-    const fpsEl = this.el('hud-fps');
-    fpsEl.textContent = `${s.fps} FPS`;
-    fpsEl.title = `Live Render: ${s.fps} FPS (${s.frameMs.toFixed(1)}ms avg, ${s.maxFrameMs.toFixed(1)}ms max)`;
-    fpsEl.style.color = s.fps >= 45 ? '#34d399' : s.fps >= 28 ? '#fbbf24' : '#f87171';
+    if (s.fps !== this.lastSyncedFps || Math.abs(s.frameMs - this.lastSyncedFrameMs) >= 0.05) {
+      this.lastSyncedFps = s.fps;
+      this.lastSyncedFrameMs = s.frameMs;
+      const fpsEl = this.el('hud-fps');
+      fpsEl.textContent = `${s.fps} FPS`;
+      fpsEl.title = `Live Render: ${s.fps} FPS (${s.frameMs.toFixed(1)}ms avg, ${s.maxFrameMs.toFixed(1)}ms max)`;
+      fpsEl.style.color = s.fps >= 45 ? '#34d399' : s.fps >= 28 ? '#fbbf24' : '#f87171';
+    }
 
     this.el('hud-ammo-count').textContent = String(s.ammo);
-    this.el('hud-turret-count').textContent = `${s.turretCount}/${s.maxTurrets}`;
+    this.el('hud-turret-count').textContent = `${s.turretCount}/${s.maxTurrets} TOWERS`;
     this.syncSpeedUI();
 
     // Active Wave Event Pill
@@ -1021,7 +1124,7 @@ export class HudController {
       'btn-ability-weld',
       'cd-ability-weld',
       s.weldCooldown,
-      s.btcBalance >= 0.015
+      s.btcBalance >= 0.015 && s.bunkerHp < s.bunkerMaxHp
     );
 
     // Drone Status Pill
@@ -1067,19 +1170,28 @@ export class HudController {
       canAffordAnyUpgrade && !s.isPaused && s.phase !== 'gameover'
     );
 
-    // Wave Footer (Drawer + Mobile Dock synced)
+    // Wave Footer (Drawer + Quick Launch Pill + Mobile Dock synced)
     const nextWaveBtn = this.el<HTMLButtonElement>('btn-next-wave');
     const mobWaveBtn = this.el<HTMLButtonElement>('mob-btn-wave');
+    const quickLaunchBtn = this.el<HTMLButtonElement>('hud-quick-launch');
     if (s.phase === 'prep') {
       const nextCount = s.getWaveZombieCount(s.round);
+      const prepSec = Math.ceil(s.prepTimer);
       this.el('hud-zombies-remaining').textContent = `Lv.${currLvl} R${rInLvl}/3: ${nextCount} Zombies`;
-      this.el('hud-prep-timer').textContent = `Night in ${Math.ceil(s.prepTimer)}s`;
+      this.el('hud-prep-timer').textContent = `Night in ${prepSec}s`;
       nextWaveBtn.disabled = s.isPaused;
       nextWaveBtn.textContent = `🚨 LAUNCH ${nextCount}-ZOMBIE WAVE (+₿0.0080)`;
       mobWaveBtn.disabled = s.isPaused;
       this.el('mob-wave-title').textContent = 'LAUNCH';
-      this.el('mob-wave-sub').textContent = `${nextCount}🧟 • ${Math.ceil(s.prepTimer)}s`;
+      this.el('mob-wave-sub').textContent = `${nextCount}🧟 • ${prepSec}s`;
+
+      const showQuickLaunch = !this.isShopMobileViewport() && !shopIsOpen && !s.isPaused;
+      quickLaunchBtn.classList.toggle('hidden', !showQuickLaunch);
+      if (showQuickLaunch) {
+        quickLaunchBtn.textContent = `☀️ NIGHT IN ${prepSec}s · ${nextCount} ZOMBIES — 🚨 LAUNCH (+₿0.0080)`;
+      }
     } else {
+      quickLaunchBtn.classList.add('hidden');
       this.el('hud-zombies-remaining').textContent = `Hostiles Remaining: ${s.zombiesRemainingInWave}`;
       this.el('hud-prep-timer').textContent = `LV.${currLvl} R${rInLvl}/3 ACTIVE`;
       nextWaveBtn.disabled = true;
@@ -1112,6 +1224,7 @@ export class HudController {
 
     // Game Over Modal
     if (s.phase === 'gameover') {
+      s.saveHighScores(true);
       const modal = this.el('modal-overlay');
       if (modal.classList.contains('hidden')) {
         modal.classList.remove('hidden');

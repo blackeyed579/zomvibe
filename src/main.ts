@@ -66,6 +66,7 @@ hud.setAbilityHandlers({
     state.napalmCooldown = 12 * state.getEffectiveCooldownMult('napalm');
     const target = findBestClusterTarget();
     const hits = zombieSystem.applyAoEExplosion(target, 7.4, 190 * state.perkDamageMult, 6.5, state);
+    sceneManager.pulseDynamicLight(target, 0xff6b1a, 7.0, 24, 0.55);
     sfx.playExplosion();
     combatFX.spawnFloatingText(
       target.clone().add(new THREE.Vector3(0, 2.2, 0)),
@@ -81,6 +82,7 @@ hud.setAbilityHandlers({
     state.batteryKwh = Math.max(0, state.batteryKwh - 6);
     state.empCooldown = 11 * state.getEffectiveCooldownMult('emp');
     const hits = zombieSystem.applyEmpPulse(29, 4.2, 70 * state.perkDamageMult, state);
+    sceneManager.pulseDynamicLight(new THREE.Vector3(0, 3.0, 0), 0x38bdf8, 8.0, 32, 0.45);
     sceneManager.spawnShockwave(new THREE.Vector3(0, 0.25, 0), 0x38bdf8, 22);
     sfx.playEmpPulse();
     combatFX.spawnFloatingText(
@@ -108,7 +110,9 @@ hud.setAbilityHandlers({
   },
 
   weld: () => {
-    if (state.weldCooldown > 0 || state.btcBalance < 0.015) return;
+    if (state.weldCooldown > 0 || state.btcBalance < 0.015 || state.bunkerHp >= state.bunkerMaxHp) {
+      return;
+    }
     state.btcBalance -= 0.015;
     state.weldCooldown = 15 * state.getEffectiveCooldownMult('weld');
     state.bunkerHp = Math.min(state.bunkerMaxHp, state.bunkerHp + 260);
@@ -193,8 +197,10 @@ canvas.addEventListener('pointerup', (e) => {
 
 let lastTime = performance.now();
 let prevPhase: GameState['phase'] = state.phase;
+let prevPendingPerk = state.pendingPerkChoice;
 let prevCombo = 0;
 let supplyCrateTimer = -1;
+let hudAccumMs = 0;
 let fpsFrameCount = 0;
 let fpsWindowMs = 0;
 let fpsMaxFrameMs = 0;
@@ -279,8 +285,15 @@ function animate(now: number): void {
   baseCompound.update(dt, state);
   sceneManager.update(dt, state.sunFactor, state.isBlackout);
 
-  // Sync HUD telemetry
-  hud.update();
+  // Sync HUD telemetry (~10 Hz throttle + instant flush on phase/perk transitions)
+  hudAccumMs += elapsedMs;
+  const stateTransition =
+    prevPhase !== state.phase || prevPendingPerk !== state.pendingPerkChoice;
+  if (hudAccumMs >= 95 || stateTransition) {
+    hudAccumMs = 0;
+    prevPendingPerk = state.pendingPerkChoice;
+    hud.update();
+  }
 
   // Render 3D frame
   sceneManager.render();

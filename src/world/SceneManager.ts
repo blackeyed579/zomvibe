@@ -25,6 +25,7 @@ interface MuzzleFlash {
   light: THREE.PointLight;
   mesh: THREE.Mesh;
   life: number;
+  baseIntensity: number;
 }
 
 export class SceneManager {
@@ -32,6 +33,7 @@ export class SceneManager {
   public camera: THREE.PerspectiveCamera;
   public renderer: THREE.WebGLRenderer;
   public composer: EffectComposer;
+  public bloomEnabled = false;
   public textures: ProceduralTextures;
   private cityEnv!: CityEnvironment;
 
@@ -72,7 +74,7 @@ export class SceneManager {
 
   private static readonly MAX_PARTICLES = 90;
   private static readonly MAX_SHOCKWAVES = 14;
-  private static readonly MAX_MUZZLE_LIGHTS = 3;
+  private static readonly MAX_MUZZLE_LIGHTS = 2;
 
   // Reusable scratch colors (zero per-frame GC allocations)
   private readonly daySkyColor = new THREE.Color(0x88c2f7);
@@ -103,9 +105,9 @@ export class SceneManager {
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.38;
 
@@ -134,8 +136,8 @@ export class SceneManager {
     this.sunLight = new THREE.DirectionalLight(0xfff6dc, 5.2);
     this.sunLight.position.set(34, 48, 28);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.bias = -0.0005;
     const d = 42;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
@@ -154,25 +156,25 @@ export class SceneManager {
     this.bunkerSpotLight.position.set(0, 11, 0);
     this.scene.add(this.bunkerSpotLight);
 
-    // 4 Perimeter Stadium Floodlights illuminating the kill-zone at night
-    const floodAngles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
+    // 2 Diagonal Perimeter Stadium Floodlights illuminating the kill-zone at night
+    const floodAngles = [Math.PI * 0.25, Math.PI * 1.25];
     for (const ang of floodAngles) {
-      const fl = new THREE.PointLight(0xdbeafe, 0.0, 44, 1.3);
-      fl.position.set(Math.cos(ang) * 23, 9.5, Math.sin(ang) * 23);
+      const fl = new THREE.PointLight(0xdbeafe, 0.0, 58, 1.25);
+      fl.position.set(Math.cos(ang) * 23, 10.5, Math.sin(ang) * 23);
       this.scene.add(fl);
       this.perimeterFloodLights.push(fl);
     }
 
-    // Pre-allocate 3 persistent pooled muzzle flash lights & spheres (zero shader recompiles)
+    // Pre-allocate 2 persistent pooled dynamic flash lights & spheres (zero shader recompiles)
     for (let i = 0; i < SceneManager.MAX_MUZZLE_LIGHTS; i++) {
-      const light = new THREE.PointLight(0xfbbf24, 0, 11);
+      const light = new THREE.PointLight(0xfbbf24, 0, 14);
       light.visible = false;
       const mat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
       const mesh = new THREE.Mesh(this.flashGeo, mat);
       mesh.visible = false;
       mesh.scale.setScalar(1.5);
       this.scene.add(light, mesh);
-      this.muzzleFlashes.push({ light, mesh, life: 0 });
+      this.muzzleFlashes.push({ light, mesh, life: 0, baseIntensity: 4.6 });
     }
 
     this.buildSkyAndStars();
@@ -433,6 +435,32 @@ export class SceneManager {
     this.shockwaves.push({ mesh, life: 0, maxLife: 0.42, maxScale });
   }
 
+  public setBloomEnabled(enabled: boolean): void {
+    this.bloomEnabled = enabled;
+  }
+
+  public pulseDynamicLight(
+    pos: THREE.Vector3,
+    colorHex: number,
+    intensity: number,
+    distance = 22,
+    duration = 0.35
+  ): void {
+    let slot = this.muzzleFlashes.find((mf) => mf.life <= 0);
+    if (!slot) {
+      slot = this.muzzleFlashes[this.muzzleFlashCursor % this.muzzleFlashes.length];
+      this.muzzleFlashCursor++;
+    }
+    slot.light.color.setHex(colorHex);
+    slot.light.intensity = intensity;
+    slot.light.distance = distance;
+    slot.light.position.copy(pos);
+    slot.light.visible = true;
+    slot.mesh.visible = false;
+    slot.baseIntensity = intensity;
+    slot.life = duration;
+  }
+
   public spawnMuzzleFlash(pos: THREE.Vector3, colorHex = 0xfbbf24): void {
     // Prefer an idle slot; otherwise recycle round-robin
     let slot = this.muzzleFlashes.find((mf) => mf.life <= 0);
@@ -442,6 +470,7 @@ export class SceneManager {
     }
     slot.light.color.setHex(colorHex);
     slot.light.intensity = 4.6;
+    slot.light.distance = 12;
     slot.light.position.copy(pos);
     slot.light.visible = true;
 
@@ -449,6 +478,7 @@ export class SceneManager {
     slot.mesh.position.copy(pos);
     slot.mesh.scale.setScalar(1.5);
     slot.mesh.visible = true;
+    slot.baseIntensity = 4.6;
     slot.life = 0.1;
   }
 
@@ -505,9 +535,9 @@ export class SceneManager {
     this.bunkerSpotLight.intensity = isBlackout ? 0.6 : (1 - dayT) * 2.4 + 0.25;
     this.bunkerSpotLight.color.setHex(isBlackout ? 0xef4444 : 0x38bdf8);
 
-    // Ramp up the 4 perimeter kill-zone floodlights only as dusk falls (OFF during bright Day Prep)
+    // Ramp up the 2 diagonal perimeter kill-zone floodlights only as dusk falls (OFF during bright Day Prep)
     const nightFloodFade = THREE.MathUtils.clamp((0.65 - sunFactor) / 0.53, 0, 1);
-    const floodIntensity = isBlackout ? 0.55 : nightFloodFade * 3.1;
+    const floodIntensity = isBlackout ? 0.65 : nightFloodFade * 3.6;
     for (const fl of this.perimeterFloodLights) {
       fl.intensity = floodIntensity;
       fl.color.setHex(isBlackout ? 0xfca5a5 : 0xffe4a3);
@@ -561,7 +591,11 @@ export class SceneManager {
   }
 
   public render(): void {
-    this.composer.render();
+    if (this.bloomEnabled) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   private onResize(): void {

@@ -56,9 +56,26 @@ export class TurretSystem {
   private tmpBeamEnd = new THREE.Vector3();
   private railHitCandidates: { zombie: ZombieEntity; distAlong: number }[] = [];
 
-  // Shared geometries & materials across turret rebuilds (disposed never or kept static for 60fps)
+  // Shared geometries & materials across turret rebuilds (persistent to avoid mid-wave shader stalls)
   private sharedMaterials: THREE.Material[] = [];
   private sharedGeos: THREE.BufferGeometry[] = [];
+  private yokeMat!: THREE.MeshStandardMaterial;
+  private gunmetalMat!: THREE.MeshStandardMaterial;
+  private ammoBoxMat!: THREE.MeshStandardMaterial;
+  private opticsLensMat!: THREE.MeshBasicMaterial;
+  private flameOrangeMat!: THREE.MeshStandardMaterial;
+  private napalmTankMat!: THREE.MeshStandardMaterial;
+  private hazardYellowMat!: THREE.MeshStandardMaterial;
+  private igniterGlowMat!: THREE.MeshBasicMaterial;
+  private railSlateMat!: THREE.MeshStandardMaterial;
+  private railAlloyMat!: THREE.MeshStandardMaterial;
+  private railOpticMat!: THREE.MeshBasicMaterial;
+  private rifleCollarMat!: THREE.MeshBasicMaterial;
+  private flameCollarMat!: THREE.MeshBasicMaterial;
+  private railCollarMat!: THREE.MeshBasicMaterial;
+  private collarRingGeo!: THREE.RingGeometry;
+  private flameRangeRingGeo!: THREE.RingGeometry;
+  private flameRangeRingMat!: THREE.MeshBasicMaterial;
 
   // Matches the 8 Perimeter Wall Bastions at r = 13.5m
   public readonly turretRadius = 13.5;
@@ -71,6 +88,48 @@ export class TurretSystem {
     this.sceneManager = sceneManager;
     this.zombieSystem = zombieSystem;
     this.sfx = sfx;
+
+    this.yokeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.7 });
+    this.gunmetalMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.88, roughness: 0.22 });
+    this.ammoBoxMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.6, metalness: 0.4 });
+    this.opticsLensMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    this.flameOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.46, metalness: 0.48 });
+    this.napalmTankMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.34, metalness: 0.45 });
+    this.hazardYellowMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.45, metalness: 0.3 });
+    this.igniterGlowMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+    this.railSlateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.26, metalness: 0.86 });
+    this.railAlloyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.24, metalness: 0.9 });
+    this.railOpticMat = new THREE.MeshBasicMaterial({ color: 0xa855f7 });
+
+    this.rifleCollarMat = new THREE.MeshBasicMaterial({
+      color: 0x10b981,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.75,
+    });
+    this.flameCollarMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.88,
+    });
+    this.railCollarMat = new THREE.MeshBasicMaterial({
+      color: 0xa855f7,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.88,
+    });
+    this.collarRingGeo = new THREE.RingGeometry(0.94, 1.14, 24);
+    this.collarRingGeo.rotateX(-Math.PI / 2);
+
+    this.flameRangeRingGeo = new THREE.RingGeometry(FLAME_RANGE - 0.14, FLAME_RANGE, 36);
+    this.flameRangeRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.2,
+      depthWrite: false,
+    });
   }
 
   public setCombatFX(fx: CombatFX): void {
@@ -119,14 +178,8 @@ export class TurretSystem {
     this.builtRosterKey = rosterKey;
     this.builtTier = state.rifleTier;
 
-    // Shared materials
-    const yokeMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        roughness: 0.45,
-        metalness: 0.7,
-      })
-    );
+    // Persistent shared materials for instant zero-stall turret deploys
+    const yokeMat = this.yokeMat;
     const receiverColor =
       state.rifleTier >= 3 ? 0xf59e0b : state.rifleTier === 2 ? 0x0284c7 : 0x64748b;
     const rifleReceiverMat = this.trackMat(
@@ -136,62 +189,20 @@ export class TurretSystem {
         metalness: 0.75,
       })
     );
-    const gunmetalMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x0f172a,
-        metalness: 0.88,
-        roughness: 0.22,
-      })
-    );
-    const ammoBoxMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x3f6212,
-        roughness: 0.6,
-        metalness: 0.4,
-      })
-    );
-    const opticsLensMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    const gunmetalMat = this.gunmetalMat;
+    const ammoBoxMat = this.ammoBoxMat;
+    const opticsLensMat = this.opticsLensMat;
 
     // Flamethrower materials
-    const flameOrangeMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xea580c,
-        roughness: 0.46,
-        metalness: 0.48,
-      })
-    );
-    const napalmTankMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xdc2626,
-        roughness: 0.34,
-        metalness: 0.45,
-      })
-    );
-    const hazardYellowMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xfbbf24,
-        roughness: 0.45,
-        metalness: 0.3,
-      })
-    );
-    const igniterGlowMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+    const flameOrangeMat = this.flameOrangeMat;
+    const napalmTankMat = this.napalmTankMat;
+    const hazardYellowMat = this.hazardYellowMat;
+    const igniterGlowMat = this.igniterGlowMat;
 
     // Railgun materials
-    const railSlateMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        roughness: 0.26,
-        metalness: 0.86,
-      })
-    );
-    const railAlloyMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x334155,
-        roughness: 0.24,
-        metalness: 0.9,
-      })
-    );
-    const railOpticMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xa855f7 }));
+    const railSlateMat = this.railSlateMat;
+    const railAlloyMat = this.railAlloyMat;
+    const railOpticMat = this.railOpticMat;
 
     // Shared base geometries
     const baseRingGeo = this.trackGeo(new THREE.CylinderGeometry(0.82, 0.92, 0.28, 12));
@@ -245,6 +256,17 @@ export class TurretSystem {
       baseRing.position.y = 0.14;
       baseRing.castShadow = true;
       root.add(baseRing);
+
+      // Class-colored bastion collar for instant night silhouette distinction
+      const collarMat =
+        type === 'flame'
+          ? this.flameCollarMat
+          : type === 'railgun'
+          ? this.railCollarMat
+          : this.rifleCollarMat;
+      const collarRing = new THREE.Mesh(this.collarRingGeo, collarMat);
+      collarRing.position.y = 0.04;
+      root.add(collarRing);
 
       const head = new THREE.Group();
       head.position.y = 0.68;
@@ -487,19 +509,7 @@ export class TurretSystem {
 
       // AI Laser Rangefinder Sight + Subtle Flamethrower Kill-Range Ring
       if (type === 'flame') {
-        const rangeRingGeo = this.trackGeo(
-          new THREE.RingGeometry(FLAME_RANGE - 0.14, FLAME_RANGE, 36)
-        );
-        const rangeRingMat = this.trackMat(
-          new THREE.MeshBasicMaterial({
-            color: 0xf97316,
-            side: THREE.DoubleSide,
-            transparent: true,
-            opacity: 0.2,
-            depthWrite: false,
-          })
-        );
-        const rangeRing = new THREE.Mesh(rangeRingGeo, rangeRingMat);
+        const rangeRing = new THREE.Mesh(this.flameRangeRingGeo, this.flameRangeRingMat);
         rangeRing.rotation.x = -Math.PI / 2;
         rangeRing.position.y = -1.70;
         root.add(rangeRing);
@@ -733,7 +743,9 @@ export class TurretSystem {
         ledMat.color.setHex(pulseGold ? 0xfbbf24 : 0x38bdf8);
       } else {
         const lowEnergyForRail = t.type === 'railgun' && state.batteryKwh < 0.35;
-        ledMat.color.setHex(state.ammo <= 0 || lowEnergyForRail ? 0xf59e0b : 0x10b981);
+        const readyHex =
+          t.type === 'flame' ? 0xf97316 : t.type === 'railgun' ? 0xa855f7 : 0x10b981;
+        ledMat.color.setHex(state.ammo <= 0 || lowEnergyForRail ? 0xf59e0b : readyHex);
       }
 
       const target = this.findTarget(t, state);

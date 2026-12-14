@@ -19,7 +19,6 @@ export class DroneSystem {
   private clawArms: THREE.Object3D[] = [];
   private strobeLights: THREE.Mesh[] = [];
   private searchlightCone!: THREE.Mesh;
-  private dronePointLight!: THREE.PointLight;
   private cargoCrateGroup!: THREE.Group;
   private crateBandMats: THREE.MeshBasicMaterial[] = [];
 
@@ -98,7 +97,7 @@ export class DroneSystem {
     eye.position.set(0, -0.14, 1.12);
     this.droneGroup.add(eye);
 
-    // Downward Volumetric Searchlight Cone + PointLight
+    // Downward Volumetric Searchlight Cone
     const coneGeo = new THREE.ConeGeometry(1.6, 3.8, 16, 1, true);
     const coneMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
@@ -110,10 +109,6 @@ export class DroneSystem {
     this.searchlightCone = new THREE.Mesh(coneGeo, coneMat);
     this.searchlightCone.position.set(0, -2.1, 0);
     this.droneGroup.add(this.searchlightCone);
-
-    this.dronePointLight = new THREE.PointLight(0x38bdf8, 1.5, 12);
-    this.dronePointLight.position.set(0, -0.5, 0);
-    this.droneGroup.add(this.dronePointLight);
 
     // 2. Tubular Landing Skids
     const skidBarGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8);
