@@ -7,6 +7,8 @@ interface StreetLightRig {
   poolMat: THREE.MeshBasicMaterial;
   pointLight?: THREE.PointLight;
   baseIntensity: number;
+  flickerSeed: number;
+  isFaulty: boolean;
 }
 
 export class CityEnvironment {
@@ -189,29 +191,54 @@ export class CityEnvironment {
         roadGroup.add(sw);
       }
 
-      // Painted yellow road centerlines (lit by streetlights & headlights!)
+      // Worn, faded & partially chipped yellow centerlines
       for (let d = 22; d < 88; d += 5.2) {
-        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 2.3), yellowLineMat);
+        if ((i + Math.floor(d)) % 7 === 0) continue; // worn-away / cratered gap in road paint
+        const dash = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.2, 1.9 + ((d * 3) % 0.6)),
+          yellowLineMat
+        );
         dash.rotation.x = -Math.PI / 2;
         dash.position.set(0, 0.036, d);
         dash.receiveShadow = true;
         roadGroup.add(dash);
       }
 
-      // White painted crosswalk zebra stripes at compound approach
+      // Worn cracked crosswalk zebra stripes
       for (let s = -2.8; s <= 2.8; s += 1.12) {
-        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 2.3), crosswalkMat);
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 2.2), crosswalkMat);
         stripe.rotation.x = -Math.PI / 2;
         stripe.position.set(s, 0.038, 18.2);
         stripe.receiveShadow = true;
         roadGroup.add(stripe);
       }
 
-      // Concrete Jersey roadblock barriers flanking the avenue edge
+      // Physical 3D road craters / sunken potholes & scattered asphalt debris along each avenue
+      const potholeMat = new THREE.MeshStandardMaterial({ color: 0x0b0d11, roughness: 0.98 });
+      const debrisGeo = new THREE.DodecahedronGeometry(0.28, 0);
+      for (let p = 0; p < 4; p++) {
+        const pz = 24 + p * 11.5 + (i % 2) * 2.5;
+        const px = ((p + i) % 2 === 0 ? -1 : 1) * (1.1 + (p % 3) * 0.65);
+        const hole = new THREE.Mesh(new THREE.CircleGeometry(0.95 + (p % 2) * 0.45, 9), potholeMat);
+        hole.rotation.x = -Math.PI / 2;
+        hole.position.set(px, 0.034, pz);
+        roadGroup.add(hole);
+
+        // Broken asphalt chunks next to the pothole
+        for (let c = 0; c < 2; c++) {
+          const chunk = new THREE.Mesh(debrisGeo, sidewalkMat);
+          chunk.position.set(px + (c === 0 ? 0.85 : -0.75), 0.12, pz + (c === 0 ? 0.4 : -0.5));
+          chunk.scale.set(1.1, 0.45, 0.85);
+          chunk.rotation.set(0.3, p + c, 0.2);
+          roadGroup.add(chunk);
+        }
+      }
+
+      // Concrete Jersey roadblock barriers flanking the avenue edge (slightly askew from impacts)
       for (const bx of [-3.3, 3.3]) {
         const barrier = new THREE.Mesh(barrierGeo, sidewalkMat);
         barrier.position.set(bx, 0.425, 21.5);
-        barrier.rotation.y = bx < 0 ? 0.28 : -0.28;
+        barrier.rotation.y = bx < 0 ? 0.34 : -0.22;
         barrier.castShadow = true;
         barrier.receiveShadow = true;
         roadGroup.add(barrier);
@@ -304,10 +331,10 @@ export class CityEnvironment {
         pool.position.set(inwardDir * 1.65, 0.055, 0);
         lampUnit.add(pool);
 
-        // Real warm PointLight on the 2 closest streetlamps per avenue (8 warm lights total)
+        // Real warm PointLight on the 2 closest streetlamps per avenue (dimmer & moodier)
         let pointLight: THREE.PointLight | undefined;
         if (idx < 2) {
-          pointLight = new THREE.PointLight(0xffd27d, 3.4, 24, 1.4);
+          pointLight = new THREE.PointLight(0xffcb78, 1.75, 21, 1.5);
           pointLight.position.set(inwardDir * 1.65, 5.4, 0);
           lampUnit.add(pointLight);
         }
@@ -318,7 +345,9 @@ export class CityEnvironment {
           coneMat,
           poolMat,
           pointLight,
-          baseIntensity: 3.4,
+          baseIntensity: 1.75,
+          flickerSeed: i * 11.3 + idx * 5.7,
+          isFaulty: (i + idx) % 2 === 1, // Half of the city streetlamps have realistic dying electrical flicker!
         });
       });
 
@@ -413,7 +442,7 @@ export class CityEnvironment {
       pool.position.set(0, 0.06, 5.2);
       tripod.add(pool);
 
-      const pointLight = new THREE.PointLight(0xffe094, 3.8, 22, 1.35);
+      const pointLight = new THREE.PointLight(0xffd68a, 2.05, 19, 1.45);
       pointLight.position.set(0, 3.2, 3.5);
       tripod.add(pointLight);
 
@@ -423,7 +452,9 @@ export class CityEnvironment {
         coneMat,
         poolMat,
         pointLight,
-        baseIntensity: 3.8,
+        baseIntensity: 2.05,
+        flickerSeed: 37.5 + i * 9.1,
+        isFaulty: i % 2 === 0, // Subtle generator stutter on half the work floodlights
       });
     }
   }
@@ -568,57 +599,114 @@ export class CityEnvironment {
   }
 
   private buildUrbanPropsAndVehicles(): void {
-    // 1. Stylized Evergreen Pine Trees lining the city sidewalks
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x1e4620, roughness: 0.85 });
+    // 1. Realistic Organic Gnarled Trees (tapered trunks, angled branches, irregular foliage clusters + dead trees)
+    const barkMat = new THREE.MeshStandardMaterial({
+      color: 0x3b2c20,
+      roughness: 0.95,
+      metalness: 0.04,
+    });
+    const foliageMats = [
+      new THREE.MeshStandardMaterial({ color: 0x1f3622, roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ color: 0x2b3e24, roughness: 0.9 }),
+      new THREE.MeshStandardMaterial({ color: 0x3f3c26, roughness: 0.92 }), // autumn/dying olive
+    ];
+    const clusterGeo = new THREE.IcosahedronGeometry(1.05, 1);
 
-    const treeCoords: [number, number][] = [
-      [-14.5, -18],
-      [-18, -14.5],
-      [14.5, -18],
-      [18, -14.5],
-      [-14.5, 18],
-      [-18, 14.5],
-      [14.5, 18],
-      [18, 14.5],
-      [-31, -13],
-      [31, -13],
-      [-31, 13],
-      [31, 13],
+    const treeCoords: [number, number, boolean][] = [
+      [-14.5, -18, false],
+      [-18, -14.5, false],
+      [14.5, -18, true], // Dead gnarled tree
+      [18, -14.5, false],
+      [-14.5, 18, false],
+      [-18, 14.5, true], // Dead gnarled tree
+      [14.5, 18, false],
+      [18, 14.5, false],
+      [-31, -13, false],
+      [31, -13, false],
+      [-31, 13, false],
+      [31, 13, true],
     ];
 
-    for (const [tx, tz] of treeCoords) {
+    treeCoords.forEach(([tx, tz, isDead], idx) => {
       const tree = new THREE.Group();
       tree.position.set(tx, 0, tz);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 1.6, 6), trunkMat);
-      trunk.position.y = 0.8;
+      tree.rotation.y = idx * 1.4;
+
+      // Tapered gnarled trunk with slight natural lean
+      const trunkH = isDead ? 3.4 : 2.9 + (idx % 3) * 0.4;
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.34, trunkH, 7),
+        barkMat
+      );
+      trunk.position.y = trunkH / 2;
+      trunk.rotation.z = ((idx % 2 === 0 ? 1 : -1) * 0.06);
       trunk.castShadow = true;
+      trunk.receiveShadow = true;
       tree.add(trunk);
 
-      const tier1 = new THREE.Mesh(new THREE.ConeGeometry(1.75, 2.8, 7), leafMat);
-      tier1.position.y = 2.4;
-      tier1.castShadow = true;
-      const tier2 = new THREE.Mesh(new THREE.ConeGeometry(1.3, 2.4, 7), leafMat);
-      tier2.position.y = 3.9;
-      tier2.castShadow = true;
-      const tier3 = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.8, 7), leafMat);
-      tier3.position.y = 5.1;
-      tree.add(tier1, tier2, tier3);
+      // 4 Organic Forking Branches
+      for (let b = 0; b < 4; b++) {
+        const bAngle = (b / 4) * Math.PI * 2 + idx * 0.5;
+        const bLen = 1.35 + (b % 2) * 0.45;
+        const branch = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.04, 0.11, bLen, 6),
+          barkMat
+        );
+        branch.position.set(
+          Math.cos(bAngle) * 0.42,
+          trunkH * 0.72 + b * 0.22,
+          Math.sin(bAngle) * 0.42
+        );
+        branch.rotation.z = -Math.cos(bAngle) * 0.72;
+        branch.rotation.x = Math.sin(bAngle) * 0.72;
+        branch.castShadow = true;
+        tree.add(branch);
+
+        // Irregular organic multi-lobe foliage boughs (omitted on dead skeletal trees)
+        if (!isDead) {
+          const leafMat = foliageMats[(idx + b) % foliageMats.length];
+          const bough = new THREE.Mesh(clusterGeo, leafMat);
+          bough.position.set(
+            Math.cos(bAngle) * 0.95,
+            trunkH * 0.95 + (b % 2) * 0.55,
+            Math.sin(bAngle) * 0.95
+          );
+          bough.scale.set(
+            0.95 + (b % 2) * 0.35,
+            0.72 + ((idx + b) % 3) * 0.18,
+            0.9 + ((b + 1) % 2) * 0.3
+          );
+          bough.rotation.set(b * 0.5, idx, b * 0.3);
+          bough.castShadow = true;
+          bough.receiveShadow = true;
+          tree.add(bough);
+        }
+      }
+
+      if (!isDead) {
+        // Upper crown canopy cluster
+        const crown = new THREE.Mesh(clusterGeo, foliageMats[idx % foliageMats.length]);
+        crown.position.set(0, trunkH + 0.85, 0);
+        crown.scale.set(1.25, 0.95, 1.15);
+        crown.castShadow = true;
+        tree.add(crown);
+      }
+
       this.root.add(tree);
-    }
+    });
 
-    // 2. Abandoned Armored Camper RV & Red Fire Truck parked near the street corners (nod to ref image!)
-    this.spawnVehicle(16.5, -10.5, 0.35, 0x94a3b8, 5.2, 2.4, 2.3); // Armored Camper RV
-    this.spawnVehicle(-17.5, 11.5, -0.45, 0xb91c1c, 5.6, 2.3, 2.2); // Vintage Red Fire Truck
-    this.spawnVehicle(-11.2, -26.0, 0.12, 0x3b82f6, 3.8, 1.5, 1.9); // Parked Blue Sedan
-    this.spawnVehicle(11.4, 27.5, -0.18, 0xeab308, 3.8, 1.5, 1.9); // Abandoned Taxi Cab
+    // 2. Realistic Multi-Part Abandoned Vehicles (Armored RV, Fire Truck, Sedan, Taxi)
+    this.spawnVehicle(16.8, -10.8, 0.35, 0x6b7280, 'rv');
+    this.spawnVehicle(-17.5, 11.5, -0.45, 0x8f1d1d, 'truck');
+    this.spawnVehicle(-11.2, -26.0, 0.18, 0x2b4566, 'sedan');
+    this.spawnVehicle(11.4, 27.5, -0.22, 0xb5891b, 'sedan');
 
-    // 3. Red Oil Barrels & Sandbag Clusters near the street barricades
-    const barrelGeo = new THREE.CylinderGeometry(0.38, 0.38, 1.05, 10);
+    // 3. Rusted Red Oil Barrels near the street barricades
+    const barrelGeo = new THREE.CylinderGeometry(0.36, 0.38, 1.02, 12);
     const barrelMat = new THREE.MeshStandardMaterial({
-      color: 0xb91c1c,
-      roughness: 0.45,
-      metalness: 0.5,
+      color: 0x8c2323,
+      roughness: 0.62,
+      metalness: 0.45,
     });
     const barrelSpots: [number, number][] = [
       [-5.6, 17.2],
@@ -630,7 +718,7 @@ export class CityEnvironment {
     ];
     for (const [bx, bz] of barrelSpots) {
       const barrel = new THREE.Mesh(barrelGeo, barrelMat);
-      barrel.position.set(bx, 0.525, bz);
+      barrel.position.set(bx, 0.51, bz);
       barrel.castShadow = true;
       this.root.add(barrel);
     }
@@ -641,57 +729,164 @@ export class CityEnvironment {
     z: number,
     rotY: number,
     colorHex: number,
-    len: number,
-    h: number,
-    w: number
+    style: 'sedan' | 'truck' | 'rv'
   ): void {
     const car = new THREE.Group();
     car.position.set(x, 0, z);
     car.rotation.y = rotY;
+    // Slight realistic wrecked/flat-tire tilt
+    car.rotation.z = (x > 0 ? 1 : -1) * 0.04;
+
+    const len = style === 'rv' ? 5.6 : style === 'truck' ? 5.8 : 4.2;
+    const w = style === 'sedan' ? 1.88 : 2.25;
+    const h = style === 'sedan' ? 1.38 : 2.25;
 
     const bodyMat = new THREE.MeshStandardMaterial({
       color: colorHex,
-      roughness: 0.5,
-      metalness: 0.45,
+      roughness: 0.52,
+      metalness: 0.42,
+    });
+    const darkMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x1e242d,
+      roughness: 0.55,
+      metalness: 0.68,
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.25,
+      metalness: 0.88,
     });
     const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      roughness: 0.2,
-      metalness: 0.85,
+      color: 0x0b1220,
+      roughness: 0.14,
+      metalness: 0.9,
     });
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.92 });
 
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, h * 0.58, len), bodyMat);
-    chassis.position.y = h * 0.29 + 0.35;
+    // Lower body chassis
+    const lowerH = style === 'sedan' ? 0.62 : 0.88;
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, lowerH, len), bodyMat);
+    chassis.position.y = lowerH / 2 + 0.34;
     chassis.castShadow = true;
+    chassis.receiveShadow = true;
     car.add(chassis);
 
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, h * 0.42, len * 0.58), glassMat);
-    cabin.position.set(0, h * 0.78 + 0.35, -len * 0.05);
-    cabin.castShadow = true;
-    car.add(cabin);
+    // Front & Rear Metal Bumpers + Radiator Grille
+    const bumperGeo = new THREE.BoxGeometry(w + 0.1, 0.2, 0.24);
+    const frontBumper = new THREE.Mesh(bumperGeo, darkMetalMat);
+    frontBumper.position.set(0, 0.44, len / 2 + 0.06);
+    const rearBumper = new THREE.Mesh(bumperGeo, darkMetalMat);
+    rearBumper.position.set(0, 0.44, -len / 2 - 0.06);
+    car.add(frontBumper, rearBumper);
 
-    // 4 Wheels
-    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 12);
-    wheelGeo.rotateZ(Math.PI / 2);
-    for (const wx of [-w * 0.5, w * 0.5]) {
-      for (const wz of [-len * 0.32, len * 0.32]) {
-        const wheel = new THREE.Mesh(wheelGeo, wheelMat);
-        wheel.position.set(wx, 0.42, wz);
-        car.add(wheel);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(w * 0.58, 0.32, 0.08), darkMetalMat);
+    grille.position.set(0, 0.68, len / 2 + 0.02);
+    car.add(grille);
+
+    if (style === 'sedan') {
+      // Sloped Hood & Aerodynamic Cabin Greenhouse + Angled Windshield + Rear Trunk
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.14, len * 0.3), bodyMat);
+      hood.position.set(0, lowerH + 0.34, len * 0.3);
+      hood.rotation.x = 0.09;
+      car.add(hood);
+
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.84, 0.54, len * 0.44), bodyMat);
+      cabin.position.set(0, lowerH + 0.58, -0.15);
+      cabin.castShadow = true;
+      car.add(cabin);
+
+      // Sloped front & rear dark reflective windshields
+      const wsGeo = new THREE.BoxGeometry(w * 0.78, 0.48, 0.08);
+      const frontWs = new THREE.Mesh(wsGeo, glassMat);
+      frontWs.position.set(0, lowerH + 0.56, len * 0.11);
+      frontWs.rotation.x = -0.52;
+      const rearWs = new THREE.Mesh(wsGeo, glassMat);
+      rearWs.position.set(0, lowerH + 0.56, -len * 0.22);
+      rearWs.rotation.x = 0.46;
+      car.add(frontWs, rearWs);
+
+      // Side windows & side mirrors
+      const sideGlass = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.87, 0.38, len * 0.36),
+        glassMat
+      );
+      sideGlass.position.set(0, lowerH + 0.58, -0.15);
+      car.add(sideGlass);
+
+      for (const sx of [-w * 0.52, w * 0.52]) {
+        const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.11, 0.12), darkMetalMat);
+        mirror.position.set(sx, lowerH + 0.4, len * 0.12);
+        car.add(mirror);
+      }
+    } else if (style === 'rv') {
+      // Full-height Armored Camper Body + Sloped Nose + Rooftop Cargo Rack & Barrels
+      const upperBody = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, h * 0.62, len * 0.86), bodyMat);
+      upperBody.position.set(0, lowerH + h * 0.31 + 0.2, -len * 0.05);
+      upperBody.castShadow = true;
+      car.add(upperBody);
+
+      const frontWs = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 0.62, 0.1), glassMat);
+      frontWs.position.set(0, lowerH + 0.55, len * 0.39);
+      frontWs.rotation.x = -0.22;
+      car.add(frontWs);
+
+      // Rooftop steel cargo rack + supply crate
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(w * 0.85, 0.12, len * 0.65), darkMetalMat);
+      rack.position.set(0, lowerH + h * 0.62 + 0.28, -0.35);
+      car.add(rack);
+    } else {
+      // Vintage Fire/Utility Truck: Front Cab + Rear Equipment Bed + Emergency Lightbar
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.95, len * 0.34), bodyMat);
+      cab.position.set(0, lowerH + 0.72, len * 0.18);
+      cab.castShadow = true;
+      car.add(cab);
+
+      const cabWs = new THREE.Mesh(new THREE.BoxGeometry(w * 0.84, 0.52, 0.1), glassMat);
+      cabWs.position.set(0, lowerH + 0.78, len * 0.36);
+      cabWs.rotation.x = -0.18;
+      car.add(cabWs);
+
+      const rearDeck = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.72, len * 0.52), bodyMat);
+      rearDeck.position.set(0, lowerH + 0.55, -len * 0.24);
+      rearDeck.castShadow = true;
+      car.add(rearDeck);
+
+      // Roof Red/Amber Emergency Lightbar
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.16, 0.24),
+        new THREE.MeshBasicMaterial({ color: 0xef4444 })
+      );
+      bar.position.set(0, lowerH + 1.28, len * 0.22);
+      car.add(bar);
+      this.hazardLights.push(bar);
+    }
+
+    // 4 Realistic Tires with Metallic Alloy Rims
+    const tireGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 14);
+    tireGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.34, 10);
+    rimGeo.rotateZ(Math.PI / 2);
+    for (const wx of [-w * 0.49, w * 0.49]) {
+      for (const wz of [-len * 0.31, len * 0.31]) {
+        const tire = new THREE.Mesh(tireGeo, tireMat);
+        tire.position.set(wx, 0.42, wz);
+        tire.castShadow = true;
+        const rim = new THREE.Mesh(rimGeo, chromeMat);
+        rim.position.set(wx, 0.42, wz);
+        car.add(tire, rim);
       }
     }
 
-    // Glowing Headlights + Blinking Amber Hazard Lights
-    const headMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-    const hazardMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-    for (const lx of [-w * 0.32, w * 0.32]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.1), headMat);
-      hl.position.set(lx, 0.78, len * 0.5 + 0.03);
+    // Dim Warm Headlights + Blinking Amber Hazard Tail-Lights
+    const headMat = new THREE.MeshBasicMaterial({ color: 0xd9c27a });
+    const hazardMat = new THREE.MeshBasicMaterial({ color: 0xea580c });
+    for (const lx of [-w * 0.34, w * 0.34]) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.08), headMat);
+      hl.position.set(lx, 0.72, len / 2 + 0.03);
       car.add(hl);
 
-      const hz = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.1), hazardMat);
-      hz.position.set(lx, 0.78, -len * 0.5 - 0.03);
+      const hz = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.08), hazardMat);
+      hz.position.set(lx, 0.72, -len / 2 - 0.03);
       car.add(hz);
       this.hazardLights.push(hz);
     }
@@ -700,22 +895,39 @@ export class CityEnvironment {
   }
 
   public update(sunFactor: number, isBlackout: boolean): void {
-    // Streetlights & Tripod Floodlights glow warmest and brightest during Night!
-    const nightStrength = Math.max(0.18, 1 - sunFactor * 0.82);
-    const powerMult = isBlackout ? 0.35 : 1.0;
+    const nowSec = performance.now() * 0.001;
+    // Dimmer, moodier night illumination with realistic electrical lamp flicker/blinking
+    const nightStrength = Math.max(0.12, 1 - sunFactor * 0.88);
+    const powerMult = isBlackout ? 0.22 : 1.0;
 
     for (const sl of this.streetLights) {
-      sl.coneMat.opacity = 0.095 * nightStrength * powerMult;
-      sl.poolMat.opacity = 0.62 * nightStrength * powerMult;
-      sl.bulbMat.color.setHex(isBlackout ? 0xfca5a5 : 0xfef08a);
+      let flicker = 1.0;
+      if (sl.isFaulty && !isBlackout) {
+        // Realistic dying sodium/fluorescent lamp stutter (steady most of the time, brief irregular blinks!)
+        const wave1 = Math.sin(nowSec * 3.7 + sl.flickerSeed);
+        const wave2 = Math.sin(nowSec * 19.3 + sl.flickerSeed * 2.1);
+        const wave3 = Math.sin(nowSec * 0.85 + sl.flickerSeed * 0.7);
+        if (wave3 > 0.62 && wave2 > 0.15) {
+          flicker = 0.08; // sharp electrical blink-out!
+        } else if (wave1 > 0.82) {
+          flicker = 0.48; // brief voltage dip
+        }
+      }
+
+      const eff = nightStrength * powerMult * flicker;
+      sl.coneMat.opacity = 0.055 * eff;
+      sl.poolMat.opacity = 0.36 * eff;
+      sl.bulbMat.color.setHex(
+        flicker < 0.2 ? 0x3f3728 : isBlackout ? 0x991b1b : 0xf2c96b
+      );
       if (sl.pointLight) {
-        sl.pointLight.intensity = sl.baseIntensity * nightStrength * powerMult;
-        sl.pointLight.color.setHex(isBlackout ? 0xf87171 : 0xffd27d);
+        sl.pointLight.intensity = sl.baseIntensity * eff;
+        sl.pointLight.color.setHex(isBlackout ? 0xef4444 : 0xf5be69);
       }
     }
 
-    // Blink abandoned vehicle amber hazard lights
-    const blinkOn = Math.floor(performance.now() / 550) % 2 === 0;
+    // Blink abandoned vehicle hazard lights & fire truck roof bar
+    const blinkOn = Math.floor(nowSec * 1.9) % 2 === 0;
     for (const hz of this.hazardLights) {
       hz.visible = blinkOn;
     }

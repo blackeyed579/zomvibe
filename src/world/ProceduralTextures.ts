@@ -89,36 +89,75 @@ export class ProceduralTextures {
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = isBump ? '#808080' : '#232830';
+    ctx.fillStyle = isBump ? '#808080' : '#1f232a';
     ctx.fillRect(0, 0, size, size);
 
-    // Aggregate stone speckle
-    for (let i = 0; i < 16000; i++) {
+    // Dirt & gravel drift along road edges + weathered dark oil stains
+    for (let i = 0; i < 110; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const r = Math.random() * 28 + 8;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      if (isBump) {
+        g.addColorStop(0, Math.random() > 0.5 ? 'rgba(40,40,40,0.45)' : 'rgba(170,170,170,0.25)');
+      } else {
+        const roll = Math.random();
+        const col =
+          roll > 0.65
+            ? 'rgba(58, 52, 44, 0.36)' // dirt & dried mud drift
+            : roll > 0.3
+            ? 'rgba(8, 10, 14, 0.52)' // dark oil/tar patch
+            : 'rgba(65, 70, 78, 0.25)'; // worn aggregate
+        g.addColorStop(0, col);
+      }
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Coarse stone aggregate speckle
+    for (let i = 0; i < 18000; i++) {
       const x = Math.random() * size;
       const y = Math.random() * size;
       const v = Math.random();
       if (isBump) {
-        const g = Math.floor(90 + v * 90);
+        const g = Math.floor(82 + v * 105);
         ctx.fillStyle = `rgb(${g},${g},${g})`;
       } else {
-        ctx.fillStyle = v > 0.5 ? 'rgba(95, 102, 115, 0.25)' : 'rgba(10, 12, 16, 0.42)';
+        ctx.fillStyle = v > 0.5 ? 'rgba(92, 98, 108, 0.26)' : 'rgba(8, 10, 14, 0.45)';
       }
       ctx.fillRect(x, y, 1.8, 1.8);
     }
 
-    // Weathered tar cracks
-    ctx.strokeStyle = isBump ? '#252525' : 'rgba(8, 10, 14, 0.65)';
-    ctx.lineWidth = 1.6;
-    for (let i = 0; i < 18; i++) {
+    // Jagged deep road fracture cracks & spiderweb fissures
+    ctx.strokeStyle = isBump ? '#151515' : 'rgba(5, 7, 10, 0.85)';
+    for (let i = 0; i < 34; i++) {
+      ctx.lineWidth = 1.4 + Math.random() * 1.8;
       ctx.beginPath();
       let x = Math.random() * size;
       let y = Math.random() * size;
       ctx.moveTo(x, y);
-      for (let s = 0; s < 5; s++) {
-        x += (Math.random() - 0.5) * 65;
-        y += (Math.random() - 0.5) * 65;
+      for (let s = 0; s < 6; s++) {
+        x += (Math.random() - 0.5) * 68;
+        y += (Math.random() - 0.5) * 68;
         ctx.lineTo(x, y);
       }
+      ctx.stroke();
+    }
+
+    // Damaged asphalt potholes (dark rough sunken craters with gravel rim)
+    for (let p = 0; p < 9; p++) {
+      const px = 40 + Math.random() * (size - 80);
+      const py = 40 + Math.random() * (size - 80);
+      const pr = 12 + Math.random() * 18;
+      ctx.fillStyle = isBump ? '#202020' : '#0d1015';
+      ctx.beginPath();
+      ctx.ellipse(px, py, pr, pr * 0.72, Math.random() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = isBump ? '#b0b0b0' : 'rgba(95, 90, 82, 0.55)';
+      ctx.lineWidth = 2.2;
       ctx.stroke();
     }
 
