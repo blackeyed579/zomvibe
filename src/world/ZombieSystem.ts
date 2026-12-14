@@ -379,16 +379,15 @@ export class ZombieSystem {
     groundRing.position.y = 0.06;
     group.add(groundRing);
 
-    // Spawn along the 4 approach highways (60%) or outer wasteland (40%)
-    let angle: number;
-    if (Math.random() < 0.6) {
-      const lane = Math.floor(Math.random() * 4);
-      angle = (lane * Math.PI) / 2 + (Math.random() - 0.5) * 0.18;
-    } else {
-      angle = Math.random() * Math.PI * 2;
-    }
-    const radius = 46 + Math.random() * 7;
-    group.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+    // Spawn zombies marching down the 4 warm-lit city avenues (85%) so they pass right under
+    // the golden streetlamps & crosswalks instead of clipping through corner city buildings!
+    const lane = Math.floor(Math.random() * 4);
+    const laneAngle = (lane * Math.PI) / 2;
+    const lateralSpread = (Math.random() - 0.5) * 6.2; // stays inside the 7.6m avenue width
+    const spawnDist = 42 + Math.random() * 14;
+    const sx = Math.cos(laneAngle) * spawnDist - Math.sin(laneAngle) * lateralSpread;
+    const sz = Math.sin(laneAngle) * spawnDist + Math.cos(laneAngle) * lateralSpread;
+    group.position.set(sx, 0, sz);
     group.lookAt(0, 0, 0);
 
     this.sceneManager.scene.add(group);

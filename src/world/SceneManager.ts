@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ProceduralTextures } from './ProceduralTextures';
+import { CityEnvironment } from './CityEnvironment';
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -31,6 +32,7 @@ export class SceneManager {
   public renderer: THREE.WebGLRenderer;
   public composer: EffectComposer;
   public textures: ProceduralTextures;
+  private cityEnv!: CityEnvironment;
 
   private sunLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
@@ -137,6 +139,7 @@ export class SceneManager {
 
     this.buildSkyAndStars();
     this.buildEnvironment();
+    this.cityEnv = new CityEnvironment(this.scene);
     this.resetCamera();
     this.camRadius = this.targetRadius;
     this.camTheta = this.targetTheta;
@@ -179,10 +182,11 @@ export class SceneManager {
   }
 
   private buildEnvironment(): void {
-    // Textured Wasteland Terrain
-    const groundGeo = new THREE.CircleGeometry(120, 72);
+    // Textured Urban Ground Terrain
+    const groundGeo = new THREE.CircleGeometry(125, 72);
     const groundMat = new THREE.MeshStandardMaterial({
       map: this.textures.ground,
+      color: 0x3b4859,
       roughness: 0.92,
       metalness: 0.08,
     });
@@ -191,78 +195,27 @@ export class SceneManager {
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    // 4 Cardinal Kill-Zone Approach Highways with glowing lane beacons
-    const roadMat = new THREE.MeshStandardMaterial({
-      map: this.textures.concrete,
-      color: 0x3b485e,
-      roughness: 0.85,
-      metalness: 0.12,
-    });
-    const stripeMat = new THREE.MeshBasicMaterial({
-      color: 0xf59e0b,
-      transparent: true,
-      opacity: 0.55,
-    });
-    const beaconGeo = new THREE.CylinderGeometry(0.08, 0.1, 0.45, 6);
-    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-
-    for (let i = 0; i < 4; i++) {
-      const roadGroup = new THREE.Group();
-      roadGroup.rotation.y = (i * Math.PI) / 2;
-
-      const roadGeo = new THREE.PlaneGeometry(5.6, 76);
-      const road = new THREE.Mesh(roadGeo, roadMat);
-      road.rotation.x = -Math.PI / 2;
-      road.position.set(0, 0.02, 51.5);
-      road.receiveShadow = true;
-      roadGroup.add(road);
-
-      for (let dist = 19; dist < 84; dist += 5.5) {
-        const dashGeo = new THREE.PlaneGeometry(0.24, 2.4);
-        const dash = new THREE.Mesh(dashGeo, stripeMat);
-        dash.rotation.x = -Math.PI / 2;
-        dash.position.set(0, 0.035, dist);
-        roadGroup.add(dash);
-
-        // Roadside red warning bollards near perimeter
-        if (dist <= 36 && dist % 11 < 6) {
-          for (const side of [-3.1, 3.1]) {
-            const b = new THREE.Mesh(beaconGeo, beaconMat);
-            b.position.set(side, 0.22, dist);
-            roadGroup.add(b);
-          }
-        }
-      }
-
-      this.scene.add(roadGroup);
-    }
-
-    // Subtle polar tactical grid
-    const grid = new THREE.PolarGridHelper(64, 16, 6, 64, 0x1e293b, 0x0f2544);
-    grid.position.y = 0.028;
-    this.scene.add(grid);
-
-    // Animated Radar Sweep Sector on the ground (r = 14..32.5m)
-    const sweepGeo = new THREE.RingGeometry(14.5, 32.5, 32, 1, 0, Math.PI * 0.16);
+    // Animated Radar Sweep Sector on the ground (r = 14.5..32.5m)
+    const sweepGeo = new THREE.RingGeometry(14.5, 32.5, 32, 1, 0, Math.PI * 0.14);
     const sweepMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.07,
+      opacity: 0.055,
       depthWrite: false,
     });
     this.radarSweepMesh = new THREE.Mesh(sweepGeo, sweepMat);
     this.radarSweepMesh.rotation.x = -Math.PI / 2;
-    this.radarSweepMesh.position.y = 0.05;
+    this.radarSweepMesh.position.y = 0.048;
     this.scene.add(this.radarSweepMesh);
 
     // Outer Turret Max-Range Ring (r = 32.5m)
-    const rangeRingGeo = new THREE.RingGeometry(32.2, 32.55, 96);
+    const rangeRingGeo = new THREE.RingGeometry(32.25, 32.55, 96);
     const rangeRingMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.34,
     });
     const rangeRing = new THREE.Mesh(rangeRingGeo, rangeRingMat);
     rangeRing.rotation.x = -Math.PI / 2;
@@ -270,37 +223,17 @@ export class SceneManager {
     this.scene.add(rangeRing);
 
     // Perimeter Danger Warning Ring (r = 15.2m)
-    const dangerRingGeo = new THREE.RingGeometry(14.95, 15.3, 64);
+    const dangerRingGeo = new THREE.RingGeometry(14.95, 15.25, 64);
     const dangerRingMat = new THREE.MeshBasicMaterial({
-      color: 0xef4444,
+      color: 0xf59e0b,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.42,
     });
     const dangerRing = new THREE.Mesh(dangerRingGeo, dangerRingMat);
     dangerRing.rotation.x = -Math.PI / 2;
     dangerRing.position.y = 0.048;
     this.scene.add(dangerRing);
-
-    // Outer Wasteland Boulders & Jagged Rock Formations
-    const rockGeo = new THREE.DodecahedronGeometry(1.4, 0);
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: 0x263142,
-      roughness: 0.92,
-      metalness: 0.1,
-    });
-    for (let i = 0; i < 42; i++) {
-      const angle = (i / 42) * Math.PI * 2 + 0.11;
-      if (Math.abs(Math.sin(angle * 2)) < 0.2) continue;
-      const dist = 35 + (i % 7) * 5.4;
-      const rock = new THREE.Mesh(rockGeo, rockMat);
-      rock.position.set(Math.cos(angle) * dist, 0.5, Math.sin(angle) * dist);
-      rock.scale.set(0.9 + (i % 4) * 0.5, 0.6 + (i % 3) * 0.45, 0.9 + (i % 2) * 0.55);
-      rock.rotation.set(i * 0.3, i * 1.7, 0);
-      rock.castShadow = true;
-      rock.receiveShadow = true;
-      this.scene.add(rock);
-    }
   }
 
   private bindInput(canvas: HTMLCanvasElement): void {
@@ -488,12 +421,15 @@ export class SceneManager {
     this.bunkerSpotLight.intensity = isBlackout ? 0.6 : 2.6 - sunFactor * 0.8;
     this.bunkerSpotLight.color.setHex(isBlackout ? 0xef4444 : 0x38bdf8);
 
-    // Ramp up the 4 perimeter kill-zone floodlights automatically as night falls
-    const floodIntensity = isBlackout ? 0.55 : (1 - sunFactor) * 3.4 + 0.6;
+    // Ramp up the 4 perimeter kill-zone floodlights + city streetlamps as night falls
+    const floodIntensity = isBlackout ? 0.6 : (1 - sunFactor) * 3.0 + 0.5;
     for (const fl of this.perimeterFloodLights) {
       fl.intensity = floodIntensity;
-      fl.color.setHex(isBlackout ? 0xfca5a5 : 0xdbeafe);
+      fl.color.setHex(isBlackout ? 0xfca5a5 : 0xffe4a3);
     }
+
+    // Update city streetlamps, volumetric light cones, asphalt pools & vehicle hazards
+    this.cityEnv.update(sunFactor, isBlackout);
 
     // Update particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
