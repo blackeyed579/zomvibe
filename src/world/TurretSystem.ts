@@ -3,6 +3,7 @@ import { GameState } from '../state/GameState';
 import { SceneManager } from './SceneManager';
 import { ZombieEntity, ZombieSystem } from './ZombieSystem';
 import { SoundFX } from '../audio/SoundFX';
+import { CombatFX } from './CombatFX';
 
 interface TurretNode {
   index: number;
@@ -29,8 +30,14 @@ export class TurretSystem {
 
   private turrets: TurretNode[] = [];
   private tracers: TracerBeam[] = [];
+  private combatFX: CombatFX | null = null;
   private builtCount = 0;
   private builtTier = 0;
+
+  // Reusable vectors for per-shot VFX orientation
+  private tmpQuat = new THREE.Quaternion();
+  private tmpRight = new THREE.Vector3();
+  private tmpEjectPos = new THREE.Vector3();
 
   // Matches the 8 Perimeter Wall Bastions at r = 13.5m
   public readonly turretRadius = 13.5;
@@ -43,6 +50,10 @@ export class TurretSystem {
     this.sceneManager = sceneManager;
     this.zombieSystem = zombieSystem;
     this.sfx = sfx;
+  }
+
+  public setCombatFX(fx: CombatFX): void {
+    this.combatFX = fx;
   }
 
   private syncTurretMeshes(state: GameState): void {
@@ -237,9 +248,10 @@ export class TurretSystem {
     }
   }
 
-  private findTarget(turretPos: THREE.Vector3): ZombieEntity | null {
+  private findTarget(turretPos: THREE.Vector3, state: GameState): ZombieEntity | null {
     let best: ZombieEntity | null = null;
     let bestScore = Infinity;
+    const ping = state.focusPingPos;
 
     for (const z of this.zombieSystem.zombies) {
       const distToTurret = Math.hypot(
@@ -250,7 +262,19 @@ export class TurretSystem {
 
       // Prioritize zombies closest to breaching the perimeter wall, with a slight preference for zombies in this turret's sector
       const distToCenter = Math.hypot(z.group.position.x, z.group.position.z);
-      const score = distToCenter + distToTurret * 0.25;
+      let score = distToCenter + distToTurret * 0.25;
+
+      // Focus-fire tactical ping bonus for targets within 8.5m of player ping
+      if (ping) {
+        const distToPing = Math.hypot(
+          z.group.position.x - ping.x,
+          z.group.position.z - ping.z
+        );
+        if (distToPing <= 8.5) {
+          score -= 18;
+        }
+      }
+
       if (score < bestScore) {
         bestScore = score;
         best = z;
@@ -281,21 +305,25 @@ export class TurretSystem {
 
     let firingTurretCount = 0;
 
+    const isOverclocked = state.overclockActiveTimer > 0;
+
     const fireIntervalBase = Math.max(0.10, 0.33 - (state.rifleTier - 1) * 0.04);
-    const fireInterval =
+    const doctrineInterval =
       state.doctrine === 'conserve'
         ? fireIntervalBase * 1.45
         : state.doctrine === 'overdrive'
         ? fireIntervalBase * 0.68
         : fireIntervalBase;
+    const fireInterval = isOverclocked ? doctrineInterval * 0.5 : doctrineInterval;
 
     const baseDamage = 25 * Math.pow(1.35, state.rifleTier - 1);
-    const shotDamage =
+    const doctrineDamage =
       state.doctrine === 'conserve'
         ? baseDamage * 1.45
         : state.doctrine === 'overdrive'
         ? baseDamage * 0.92
         : baseDamage;
+    const shotDamage = isOverclocked ? doctrineDamage * 1.25 : doctrineDamage;
 
     for (const t of this.turrets) {
       t.cooldown = Math.max(0, t.cooldown - dt);
@@ -312,9 +340,14 @@ export class TurretSystem {
         continue;
       }
 
-      ledMat.color.setHex(state.ammo <= 0 ? 0xf59e0b : 0x10b981);
+      if (isOverclocked) {
+        const pulseGold = Math.sin(performance.now() * 0.018 + t.index) > 0;
+        ledMat.color.setHex(pulseGold ? 0xfbbf24 : 0x38bdf8);
+      } else {
+        ledMat.color.setHex(state.ammo <= 0 ? 0xf59e0b : 0x10b981);
+      }
 
-      const target = this.findTarget(t.root.position);
+      const target = this.findTarget(t.root.position, state);
       if (!target) {
         // Outward sector vigilance scan
         const baseOutwardAngle = Math.atan2(t.root.position.x, t.root.position.z);
@@ -331,7 +364,7 @@ export class TurretSystem {
       t.head.lookAt(aimPoint);
 
       if (state.rifleTier >= 3) {
-        t.barrelCluster.rotation.z += dt * 18;
+        t.barrelCluster.rotation.z += dt * (isOverclocked ? 28 : 18);
       }
 
       const startPos = new THREE.Vector3();
@@ -353,14 +386,55 @@ export class TurretSystem {
         t.recoilOffset = 0.16;
         firingTurretCount++;
 
-        this.spawnTracer(startPos, aimPoint, state.rifleTier);
+        const tracerColor = isOverclocked
+          ? 0x38bdf8
+          : state.rifleTier >= 3
+          ? 0xfbbf24
+          : state.rifleTier === 2
+          ? 0x38bdf8
+          : 0xfef08a;
+        const thickTracer = isOverclocked || state.rifleTier >= 3;
+
+        if (this.combatFX) {
+          this.combatFX.spawnTracerBolt(startPos, aimPoint, tracerColor, thickTracer);
+
+          // Eject spinning brass shell casing from right side of receiver
+          t.head.getWorldQuaternion(this.tmpQuat);
+          this.tmpRight.set(1, 0, 0).applyQuaternion(this.tmpQuat);
+          this.tmpEjectPos.set(0.42, 0.1, 0.1);
+          t.head.localToWorld(this.tmpEjectPos);
+          this.combatFX.spawnShellCasing(this.tmpEjectPos, this.tmpRight);
+
+          // Subtle muzzle smoke puff
+          this.combatFX.spawnSmokePuff(startPos, 1, 0.72);
+        } else {
+          this.spawnTracer(startPos, aimPoint, state.rifleTier);
+        }
+
         this.sceneManager.spawnMuzzleFlash(
           startPos,
-          state.rifleTier >= 3 ? 0xfbbf24 : state.rifleTier === 2 ? 0x38bdf8 : 0xfef08a
+          isOverclocked
+            ? 0x38bdf8
+            : state.rifleTier >= 3
+            ? 0xfbbf24
+            : state.rifleTier === 2
+            ? 0x38bdf8
+            : 0xfef08a
         );
-        this.sceneManager.spawnParticles(aimPoint, 0xfbbf24, 3);
+
+        // 18% Critical Headshot Chance
+        const isCrit = Math.random() < 0.18;
+        const finalDamage = isCrit ? shotDamage * 1.9 : shotDamage;
+
+        if (isCrit) {
+          this.sceneManager.spawnParticles(aimPoint, 0xfef08a, 7);
+          this.combatFX?.spawnFloatingText(aimPoint, 'CRIT!', '#fef08a', true);
+        } else {
+          this.sceneManager.spawnParticles(aimPoint, 0xfbbf24, 3);
+        }
+
         this.sfx.playRifleShot(state.rifleTier);
-        this.zombieSystem.damageZombie(target, shotDamage, state);
+        this.zombieSystem.damageZombie(target, finalDamage, state);
       }
     }
 

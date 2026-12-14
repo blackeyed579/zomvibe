@@ -5,9 +5,18 @@ import { SoundFX } from '../audio/SoundFX';
 
 export type ZombieKind = 'walker' | 'runner' | 'spitter' | 'brute';
 
+export interface CombatFXLike {
+  spawnGroundDecal?(x: number, z: number, kind: 'blood' | 'scorch', scale?: number): void;
+  spawnFirePatch?(x: number, z: number, duration?: number): void;
+  spawnLightningArc?(start: THREE.Vector3, end: THREE.Vector3): void;
+  spawnFloatingText?(worldPos: THREE.Vector3, text: string, colorCss: string, big?: boolean): void;
+  getActiveFirePatches?(): ReadonlyArray<{ x: number; z: number; radius: number }>;
+}
+
 export interface ZombieEntity {
   id: number;
   kind: ZombieKind;
+  isBoss: boolean;
   group: THREE.Group;
   upperBody: THREE.Group;
   torsoMesh: THREE.Mesh;
@@ -19,6 +28,7 @@ export interface ZombieEntity {
   rightLeg: THREE.Group;
   leftKnee: THREE.Group;
   rightKnee: THREE.Group;
+  hpBg: THREE.Mesh;
   hpBarFill: THREE.Mesh;
   hp: number;
   maxHp: number;
@@ -29,6 +39,20 @@ export interface ZombieEntity {
   walkPhase: number;
   limpBias: number;
   hitFlashTimer: number;
+  stunTimer: number;
+  burnTimer: number;
+  knockbackVel: THREE.Vector3;
+  stompCooldown: number;
+  materials: THREE.Material[];
+}
+
+interface CorpseEntity {
+  group: THREE.Group;
+  vel: THREE.Vector3;
+  tilt: number;
+  age: number;
+  maxAge: number;
+  materials: THREE.Material[];
 }
 
 // Shared organic geometries for smooth 60fps rendering even during huge swarms
@@ -57,16 +81,19 @@ const GEO = {
   hpFill: new THREE.PlaneGeometry(0.88, 0.065),
 };
 
-// Varied realistic worn civilian/jumpsuit shirt palettes for walkers
-const WALKER_SHIRTS = [0x9a4a24, 0x3b4d3b, 0x3b4a62, 0x5c5346, 0x6e2c2c, 0x475569];
-const WALKER_PANTS = [0x263142, 0x2d2a26, 0x1e293b, 0x3a3228];
+// Varied vivid survival contrast palettes for walkers (prison jumpsuits, bloodstained white tees, dark denim, fatigues)
+const WALKER_SHIRTS = [0xe06319, 0xd8d5cc, 0x223b5e, 0x4f6140, 0x7e2222, 0x3b4758];
+const WALKER_PANTS = [0x1e3554, 0x26292e, 0x1b2538, 0x383127];
 
 export class ZombieSystem {
   private sceneManager: SceneManager;
   private sfx: SoundFX;
+  private combatFX: CombatFXLike | null = null;
   public zombies: ZombieEntity[] = [];
+  private corpses: CorpseEntity[] = [];
   private nextId = 1;
   private spawnTimer = 0;
+  private bossSpawnedForWave = false;
 
   public readonly wallAttackRadius = 14.4;
 
@@ -75,11 +102,30 @@ export class ZombieSystem {
     this.sfx = sfx;
   }
 
+  public setCombatFX(fx: CombatFXLike): void {
+    this.combatFX = fx;
+  }
+
+  private disposeCorpse(c: CorpseEntity): void {
+    this.sceneManager.scene.remove(c.group);
+    for (const m of c.materials) {
+      m.dispose();
+    }
+  }
+
   public clearAll(): void {
     for (const z of this.zombies) {
       this.sceneManager.scene.remove(z.group);
+      for (const m of z.materials) {
+        m.dispose();
+      }
     }
     this.zombies = [];
+    for (const c of this.corpses) {
+      this.disposeCorpse(c);
+    }
+    this.corpses = [];
+    this.bossSpawnedForWave = false;
   }
 
   public startWave(state: GameState): void {
@@ -88,6 +134,8 @@ export class ZombieSystem {
     state.zombiesToSpawn = count;
     state.zombiesRemainingInWave = count;
     this.spawnTimer = 0.15;
+    this.bossSpawnedForWave = false;
+    this.sceneManager.getCityEnv().respawnBarrels();
     this.sfx.playWaveHorn();
 
     const lvl = state.getCurrentLevel();
@@ -98,13 +146,15 @@ export class ZombieSystem {
     );
   }
 
-  private spawnZombie(state: GameState): void {
+  private spawnZombie(state: GameState, forceBoss = false): void {
     const round = state.round;
     const diff = state.difficulty;
     const roll = Math.random();
 
     let kind: ZombieKind = 'walker';
-    if (diff === 'ultrahard') {
+    if (forceBoss) {
+      kind = 'brute';
+    } else if (diff === 'ultrahard') {
       if (roll > 0.42) kind = 'runner';
       if (roll > 0.68) kind = 'spitter';
       if (roll > 0.82) kind = 'brute';
@@ -122,74 +172,100 @@ export class ZombieSystem {
     const diffSpeedMult = diff === 'ultrahard' ? 1.28 : diff === 'hard' ? 1.14 : 1.0;
 
     const hpScale = (1 + (round - 1) * 0.28) * diffHpMult;
-    const maxHp =
-      kind === 'brute'
-        ? 260 * hpScale
-        : kind === 'spitter'
-        ? 115 * hpScale
-        : kind === 'runner'
-        ? 60 * hpScale
-        : 90 * hpScale;
+    const maxHp = forceBoss
+      ? 260 * hpScale * 4.2
+      : kind === 'brute'
+      ? 260 * hpScale
+      : kind === 'spitter'
+      ? 115 * hpScale
+      : kind === 'runner'
+      ? 60 * hpScale
+      : 90 * hpScale;
 
-    const baseSpeed =
-      kind === 'runner'
-        ? 4.45 + Math.random() * 0.6
-        : kind === 'spitter'
-        ? 2.85 + Math.random() * 0.35
-        : kind === 'brute'
-        ? 1.72
-        : 2.5 + Math.random() * 0.4;
+    const baseSpeed = forceBoss
+      ? 1.56
+      : kind === 'runner'
+      ? 4.45 + Math.random() * 0.6
+      : kind === 'spitter'
+      ? 2.85 + Math.random() * 0.35
+      : kind === 'brute'
+      ? 1.72
+      : 2.5 + Math.random() * 0.4;
 
     const speed = baseSpeed * diffSpeedMult;
-    const damagePerSec =
-      kind === 'brute' ? 40 : kind === 'spitter' ? 28 : kind === 'runner' ? 17 : 22;
-    const btcReward =
-      kind === 'brute'
-        ? 0.0024
-        : kind === 'spitter'
-        ? 0.0015
-        : kind === 'runner'
-        ? 0.0011
-        : 0.0008;
-    const scoreValue =
-      kind === 'brute' ? 350 : kind === 'spitter' ? 220 : kind === 'runner' ? 150 : 100;
+    const damagePerSec = forceBoss
+      ? 68
+      : kind === 'brute'
+      ? 40
+      : kind === 'spitter'
+      ? 28
+      : kind === 'runner'
+      ? 17
+      : 22;
+    const btcReward = forceBoss
+      ? 0.0150
+      : kind === 'brute'
+      ? 0.0024
+      : kind === 'spitter'
+      ? 0.0015
+      : kind === 'runner'
+      ? 0.0011
+      : 0.0008;
+    const scoreValue = forceBoss
+      ? 1500
+      : kind === 'brute'
+      ? 350
+      : kind === 'spitter'
+      ? 220
+      : kind === 'runner'
+      ? 150
+      : 100;
 
     const group = new THREE.Group();
-    const scale =
-      kind === 'brute'
-        ? 1.56
-        : kind === 'spitter'
-        ? 1.12
-        : kind === 'runner'
-        ? 0.96
-        : 1.04 + (Math.random() - 0.5) * 0.12;
-    group.scale.setScalar(scale);
+    // Scale zombies ~1.42x across all archetypes so they read unmistakably from isometric distance; Boss is 1.95x juggernaut
+    const baseScale = forceBoss
+      ? 1.95 * 1.42
+      : kind === 'brute'
+      ? 1.56 * 1.42
+      : kind === 'spitter'
+      ? 1.12 * 1.42
+      : kind === 'runner'
+      ? 0.96 * 1.42
+      : (1.04 + (Math.random() - 0.5) * 0.12) * 1.42;
+    group.scale.setScalar(baseScale);
 
     const tex = this.sceneManager.textures;
 
     // Realistic PBR skin & tattered clothing materials
-    const skinTint =
-      kind === 'brute'
-        ? 0x9e746b
-        : kind === 'spitter'
-        ? 0x8ea88f
-        : kind === 'runner'
-        ? 0xb08b7e
-        : 0x9aa48a;
+    const skinTint = forceBoss
+      ? 0x452b28
+      : kind === 'brute'
+      ? 0x9e746b
+      : kind === 'spitter'
+      ? 0x8ea88f
+      : kind === 'runner'
+      ? 0xb08b7e
+      : 0x9aa48a;
 
-    const shirtTint =
-      kind === 'brute'
-        ? 0x2c333d
-        : kind === 'spitter'
-        ? 0xc9a227 // weathered yellow hazmat suit
-        : kind === 'runner'
-        ? 0x7f1d1d
-        : WALKER_SHIRTS[Math.floor(Math.random() * WALKER_SHIRTS.length)];
+    const walkerShirtIdx = Math.floor(Math.random() * WALKER_SHIRTS.length);
+    const shirtTint = forceBoss
+      ? 0x1c1917
+      : kind === 'brute'
+      ? 0x2c333d
+      : kind === 'spitter'
+      ? 0xc9a227 // weathered yellow hazmat suit
+      : kind === 'runner'
+      ? 0x991b1b
+      : WALKER_SHIRTS[walkerShirtIdx];
 
-    const pantsTint =
-      kind === 'spitter'
-        ? 0x8a6d18
-        : WALKER_PANTS[Math.floor(Math.random() * WALKER_PANTS.length)];
+    // Prison jumpsuit (index 0) pairs matching torn orange pants; others wear dark denim/cargos
+    const pantsTint = forceBoss
+      ? 0x141210
+      : kind === 'spitter'
+      ? 0x8a6d18
+      : kind === 'walker' && walkerShirtIdx === 0
+      ? 0xc85514
+      : WALKER_PANTS[Math.floor(Math.random() * WALKER_PANTS.length)];
 
     const skinMat = new THREE.MeshStandardMaterial({
       map: tex.zombieSkin,
@@ -218,8 +294,13 @@ export class ZombieSystem {
 
     const darkSocketMat = new THREE.MeshStandardMaterial({ color: 0x160c0c, roughness: 0.95 });
     const bootMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.85 });
-    const eyeHex =
-      kind === 'spitter' ? 0x67e8f9 : kind === 'brute' ? 0xfb923c : 0xfde047;
+    const eyeHex = forceBoss
+      ? 0xff5500
+      : kind === 'spitter'
+      ? 0x67e8f9
+      : kind === 'brute'
+      ? 0xfb923c
+      : 0xfde047;
     const irisMat = new THREE.MeshBasicMaterial({ color: eyeHex });
 
     // Soft realistic contact shadow disc on ground (replaces vector neon ring!)
@@ -229,6 +310,34 @@ export class ZombieSystem {
       opacity: 0.48,
       depthWrite: false,
     });
+    const woundMat = new THREE.MeshStandardMaterial({
+      color: 0x7f1111,
+      roughness: 0.35,
+      metalness: 0.08,
+    });
+    const hpBgMat = new THREE.MeshBasicMaterial({
+      color: 0x090d16,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+    });
+    const hpFillMat = new THREE.MeshBasicMaterial({
+      color: forceBoss ? 0xff5500 : kind === 'brute' ? 0xf97316 : 0xef4444,
+      side: THREE.DoubleSide,
+    });
+
+    const entityMaterials: THREE.Material[] = [
+      skinMat,
+      shirtMat,
+      pantsMat,
+      darkSocketMat,
+      bootMat,
+      irisMat,
+      shadowMat,
+      woundMat,
+      hpBgMat,
+      hpFillMat,
+    ];
     const shadow = new THREE.Mesh(GEO.shadowDisc, shadowMat);
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.03;
@@ -297,14 +406,10 @@ export class ZombieSystem {
     chest.castShadow = true;
     upperBody.add(chest);
 
-    // Subtle bloody laceration patch on chest
-    const woundMat = new THREE.MeshStandardMaterial({
-      color: 0x6b1111,
-      roughness: 0.35,
-      metalness: 0.08,
-    });
+    // Subtle bloody laceration patch on chest (extra prominent on bloodstained white tees!)
     const wound = new THREE.Mesh(GEO.eyeSocket, woundMat);
-    wound.scale.set(2.4, 2.8, 0.6);
+    const isWhiteTee = kind === 'walker' && walkerShirtIdx === 1;
+    wound.scale.set(isWhiteTee ? 3.5 : 2.4, isWhiteTee ? 3.8 : 2.8, 0.6);
     wound.position.set(0.06, 0.52, 0.26);
     upperBody.add(wound);
 
@@ -412,6 +517,7 @@ export class ZombieSystem {
         emissiveIntensity: 0.75,
         roughness: 0.2,
       });
+      entityMaterials.push(bileMat);
       for (const [px, py, pz, s] of [
         [-0.22, 0.72, -0.18, 1.1],
         [0.2, 0.66, -0.2, 1.35],
@@ -425,31 +531,59 @@ export class ZombieSystem {
     } else if (kind === 'brute') {
       // Heavy jagged concrete/steel scrap club in right hand
       const rubbleMat = new THREE.MeshStandardMaterial({
-        color: 0x52525b,
+        color: forceBoss ? 0x27272a : 0x52525b,
         roughness: 0.85,
         metalness: 0.25,
       });
+      entityMaterials.push(rubbleMat);
       const club = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), rubbleMat);
       club.scale.set(0.8, 0.8, 2.2);
       club.position.set(0, -0.22, 0.96);
       rightArm.add(club);
+
+      if (forceBoss) {
+        // Boss Alpha Brute: Glowing molten magma scars across torso, shoulders, cranium & magma club core
+        const magmaMat = new THREE.MeshStandardMaterial({
+          color: 0xff5500,
+          emissive: 0xff4500,
+          emissiveIntensity: 1.9,
+          roughness: 0.25,
+        });
+        entityMaterials.push(magmaMat);
+
+        const scarCoords: [number, number, number, number, number, number, number][] = [
+          [0.0, 0.56, 0.27, 2.8, 0.55, 0.4, 0.35],
+          [-0.16, 0.42, 0.25, 2.2, 0.45, 0.4, -0.45],
+          [0.14, 0.65, -0.24, 2.4, 0.5, 0.4, 0.25],
+          [-0.55, 0.76, 0.05, 1.4, 0.45, 1.4, 0.15],
+          [0.55, 0.76, 0.05, 1.4, 0.45, 1.4, -0.15],
+        ];
+        for (const [sx, sy, sz, scx, scy, scz, rz] of scarCoords) {
+          const scar = new THREE.Mesh(GEO.eyeSocket, magmaMat);
+          scar.position.set(sx, sy, sz);
+          scar.scale.set(scx, scy, scz);
+          scar.rotation.z = rz;
+          upperBody.add(scar);
+        }
+
+        const headScar = new THREE.Mesh(GEO.eyeSocket, magmaMat);
+        headScar.position.set(0.06, 0.34, 0.18);
+        headScar.scale.set(1.8, 0.45, 1.4);
+        headScar.rotation.z = 0.42;
+        headGroup.add(headScar);
+
+        const clubEmber = new THREE.Mesh(GEO.pustule, magmaMat);
+        clubEmber.position.set(0, -0.22, 1.18);
+        clubEmber.scale.set(0.95, 0.95, 1.4);
+        rightArm.add(clubEmber);
+      }
     }
 
     // Subtle slim floating HP bar (only turns bright once damaged)
-    const hpBgMat = new THREE.MeshBasicMaterial({
-      color: 0x090d16,
-      transparent: true,
-      opacity: 0.7,
-      side: THREE.DoubleSide,
-    });
     const hpBg = new THREE.Mesh(GEO.hpBg, hpBgMat);
     hpBg.position.y = 2.48;
     group.add(hpBg);
 
-    const hpFillMat = new THREE.MeshBasicMaterial({
-      color: kind === 'brute' ? 0xf97316 : 0xef4444,
-      side: THREE.DoubleSide,
-    });
     const hpBarFill = new THREE.Mesh(GEO.hpFill, hpFillMat);
     hpBarFill.position.set(0, 2.48, 0.01);
     group.add(hpBarFill);
@@ -457,17 +591,29 @@ export class ZombieSystem {
     // Spawn zombies marching down the 4 warm-lit city avenues
     const lane = Math.floor(Math.random() * 4);
     const laneAngle = (lane * Math.PI) / 2;
-    const lateralSpread = (Math.random() - 0.5) * 6.2;
-    const spawnDist = 42 + Math.random() * 14;
+    const lateralSpread = forceBoss ? 0 : (Math.random() - 0.5) * 6.2;
+    const spawnDist = forceBoss ? 48 : 42 + Math.random() * 14;
     const sx = Math.cos(laneAngle) * spawnDist - Math.sin(laneAngle) * lateralSpread;
     const sz = Math.sin(laneAngle) * spawnDist + Math.cos(laneAngle) * lateralSpread;
     group.position.set(sx, 0, sz);
     group.lookAt(0, 0, 0);
 
+    if (forceBoss) {
+      this.sceneManager.addCameraShake(0.42);
+      state.addLog('🔥 ALPHA BOSS BRUTE inbound! Focus all fire!', 'warn');
+      this.combatFX?.spawnFloatingText?.(
+        new THREE.Vector3(sx, 4.2, sz),
+        '⚠️ ALPHA BOSS',
+        '#ff5500',
+        true
+      );
+    }
+
     this.sceneManager.scene.add(group);
     this.zombies.push({
       id: this.nextId++,
       kind,
+      isBoss: forceBoss,
       group,
       upperBody,
       torsoMesh: chest,
@@ -479,6 +625,7 @@ export class ZombieSystem {
       rightLeg: legR.hipRoot,
       leftKnee: legL.kneePivot,
       rightKnee: legR.kneePivot,
+      hpBg,
       hpBarFill,
       hp: maxHp,
       maxHp,
@@ -489,54 +636,210 @@ export class ZombieSystem {
       walkPhase: Math.random() * Math.PI * 2,
       limpBias: Math.random() > 0.5 ? 1 : -1,
       hitFlashTimer: 0,
+      stunTimer: 0,
+      burnTimer: 0,
+      knockbackVel: new THREE.Vector3(),
+      stompCooldown: 0,
+      materials: entityMaterials,
     });
   }
 
-  public damageZombie(z: ZombieEntity, dmg: number, state: GameState): void {
+  public damageZombie(z: ZombieEntity, dmg: number, state: GameState, isDot = false): void {
+    if (z.hp <= 0) return;
     z.hp -= dmg;
-    z.hitFlashTimer = 0.08;
-    (z.torsoMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x991b1b);
+
+    if (!isDot) {
+      z.hitFlashTimer = 0.08;
+      (z.torsoMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x991b1b);
+    }
 
     const ratio = Math.max(0.01, z.hp / z.maxHp);
     z.hpBarFill.scale.x = ratio;
 
     if (z.hp <= 0) {
       const pos = z.group.position.clone().add(new THREE.Vector3(0, 1.2, 0));
-      const bloodColor = z.kind === 'spitter' ? 0x22d3ee : 0x991b1b;
-      this.sceneManager.spawnParticles(pos, bloodColor, z.kind === 'brute' ? 14 : 8);
-      if (z.kind === 'brute') {
+      const bloodColor = z.kind === 'spitter' ? 0x22d3ee : z.isBoss ? 0xff5500 : 0x991b1b;
+      this.sceneManager.spawnParticles(pos, bloodColor, z.isBoss ? 24 : z.kind === 'brute' ? 14 : 8);
+      if (z.isBoss) {
+        this.sceneManager.spawnShockwave(z.group.position, 0xff5500, 5.2);
+        this.sceneManager.addCameraShake(0.48);
+      } else if (z.kind === 'brute') {
         this.sceneManager.spawnShockwave(z.group.position, 0xf97316, 2.8);
         this.sceneManager.addCameraShake(0.26);
       }
-      this.sceneManager.scene.remove(z.group);
+
+      // Move killed zombie into lingering corpses[] with backward knockback away from bunker
+      z.hpBg.visible = false;
+      z.hpBarFill.visible = false;
+      (z.torsoMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x000000);
 
       const idx = this.zombies.indexOf(z);
       if (idx !== -1) this.zombies.splice(idx, 1);
 
+      const awayDir = z.group.position.clone().setY(0);
+      if (awayDir.lengthSq() < 0.001) {
+        awayDir.set(0, 0, 1);
+      } else {
+        awayDir.normalize();
+      }
+      const knockSpeed = z.isBoss ? 4.2 : z.kind === 'brute' ? 5.2 : 7.4;
+      const corpseVel = awayDir.multiplyScalar(knockSpeed).add(z.knockbackVel);
+
+      while (this.corpses.length >= 45) {
+        const oldest = this.corpses.shift()!;
+        this.disposeCorpse(oldest);
+      }
+      this.corpses.push({
+        group: z.group,
+        vel: corpseVel,
+        tilt: 0,
+        age: 0,
+        maxAge: 12.0,
+        materials: z.materials,
+      });
+
+      this.combatFX?.spawnGroundDecal?.(
+        z.group.position.x,
+        z.group.position.z,
+        'blood',
+        z.isBoss ? 1.65 : z.kind === 'brute' ? 1.25 : 0.95
+      );
+
       state.zombiesKilled++;
       state.btcBalance += z.btcReward;
       state.totalBtcMined += z.btcReward;
-      state.addScore(z.scoreValue);
+      const killRes = state.registerKill(z.scoreValue);
       state.zombiesRemainingInWave = Math.max(0, this.zombies.length + state.zombiesToSpawn);
       this.sfx.playZombieKill();
+
+      const textPos = pos.clone().add(new THREE.Vector3(0, 0.85, 0));
+      if (z.isBoss) {
+        this.combatFX?.spawnFloatingText?.(
+          textPos,
+          `👑 ALPHA SLAIN! +₿${z.btcReward.toFixed(4)}`,
+          '#ff6a00',
+          true
+        );
+      } else {
+        this.combatFX?.spawnFloatingText?.(textPos, `+₿${z.btcReward.toFixed(4)}`, '#fbbf24');
+      }
+
+      if (killRes.combo > 0 && killRes.combo % 5 === 0) {
+        this.combatFX?.spawnFloatingText?.(
+          textPos.clone().add(new THREE.Vector3(0, 0.8, 0)),
+          `🔥 ${killRes.combo}x STREAK!`,
+          '#f97316',
+          true
+        );
+      }
+    }
+  }
+
+  public applyEmpPulse(radius: number, stunSec: number, dmg: number, state: GameState): number {
+    let hitCount = 0;
+    const origin = new THREE.Vector3(0, 3.4, 0);
+    for (let i = this.zombies.length - 1; i >= 0; i--) {
+      const z = this.zombies[i];
+      const dist = Math.hypot(z.group.position.x, z.group.position.z);
+      if (dist <= radius) {
+        z.stunTimer = Math.max(z.stunTimer, stunSec);
+        const zCenter = z.group.position.clone().add(new THREE.Vector3(0, 1.4, 0));
+        this.combatFX?.spawnLightningArc?.(origin, zCenter);
+        this.damageZombie(z, dmg, state);
+        hitCount++;
+      }
+    }
+    return hitCount;
+  }
+
+  public applyAoEExplosion(
+    pos: THREE.Vector3,
+    radius: number,
+    dmg: number,
+    burnSec: number,
+    state: GameState
+  ): number {
+    this.combatFX?.spawnGroundDecal?.(pos.x, pos.z, 'scorch', Math.max(1.0, radius * 0.25));
+    this.combatFX?.spawnFirePatch?.(pos.x, pos.z, Math.max(4.5, burnSec));
+    this.sceneManager.spawnShockwave(pos, 0xf97316, radius * 0.65);
+    this.sceneManager.spawnParticles(pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xf97316, 18);
+    this.sceneManager.addCameraShake(0.35);
+
+    let hitCount = 0;
+    for (let i = this.zombies.length - 1; i >= 0; i--) {
+      const z = this.zombies[i];
+      const dx = z.group.position.x - pos.x;
+      const dz = z.group.position.z - pos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= radius) {
+        const falloff = Math.max(0.4, 1 - dist / radius);
+        if (dist > 0.05) {
+          z.knockbackVel.x += (dx / dist) * 9.5 * falloff;
+          z.knockbackVel.z += (dz / dist) * 9.5 * falloff;
+        }
+        z.burnTimer = Math.max(z.burnTimer, burnSec);
+        this.damageZombie(z, dmg * falloff, state);
+        hitCount++;
+      }
+    }
+    return hitCount;
+  }
+
+  private updateCorpses(dt: number): void {
+    for (let i = this.corpses.length - 1; i >= 0; i--) {
+      const c = this.corpses[i];
+      c.age += dt;
+      if (c.age >= c.maxAge) {
+        this.disposeCorpse(c);
+        this.corpses.splice(i, 1);
+        continue;
+      }
+
+      if (c.vel.lengthSq() > 0.01) {
+        c.group.position.x += c.vel.x * dt;
+        c.group.position.z += c.vel.z * dt;
+        c.vel.multiplyScalar(Math.max(0, 1 - dt * 5.8));
+      }
+
+      if (c.tilt < Math.PI / 2) {
+        c.tilt = Math.min(Math.PI / 2, c.tilt + dt * 5.4);
+        c.group.rotation.x = -c.tilt;
+        c.group.position.y = (c.tilt / (Math.PI / 2)) * 0.22;
+      }
+
+      if (c.age > c.maxAge - 1.5) {
+        c.group.position.y -= dt * 0.65;
+      }
     }
   }
 
   public update(dt: number, state: GameState): void {
-    if (state.phase !== 'combat' || state.isPaused) return;
+    if (state.isPaused) return;
+
+    // Keep corpses toppling & decaying smoothly even right after wave completion
+    this.updateCorpses(dt);
+
+    if (state.phase !== 'combat') return;
 
     if (state.zombiesToSpawn > 0) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
+        const isBossRound = state.getRoundInLevel(state.round) === GameState.ROUNDS_PER_LEVEL;
+        if (isBossRound && !this.bossSpawnedForWave) {
+          this.bossSpawnedForWave = true;
+          this.spawnZombie(state, true);
+          state.zombiesToSpawn--;
+        }
+
         const burstMax =
           state.difficulty === 'ultrahard'
             ? Math.min(state.zombiesToSpawn, 2 + Math.floor(state.round * 0.8))
             : state.difficulty === 'hard'
             ? Math.min(state.zombiesToSpawn, 1 + Math.floor(state.round * 0.5))
-            : 1;
+            : Math.min(state.zombiesToSpawn, 1);
 
         for (let b = 0; b < burstMax; b++) {
-          this.spawnZombie(state);
+          this.spawnZombie(state, false);
           state.zombiesToSpawn--;
         }
 
@@ -547,6 +850,8 @@ export class ZombieSystem {
       }
     }
 
+    const firePatches = this.combatFX?.getActiveFirePatches?.() ?? [];
+
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       const z = this.zombies[i];
 
@@ -555,6 +860,47 @@ export class ZombieSystem {
         if (z.hitFlashTimer <= 0) {
           (z.torsoMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x000000);
         }
+      }
+
+      if (z.knockbackVel.lengthSq() > 0.01) {
+        z.group.position.x += z.knockbackVel.x * dt;
+        z.group.position.z += z.knockbackVel.z * dt;
+        z.knockbackVel.multiplyScalar(Math.max(0, 1 - dt * 7.5));
+      }
+
+      let inFirePatch = false;
+      for (const fp of firePatches) {
+        if (Math.hypot(z.group.position.x - fp.x, z.group.position.z - fp.z) <= fp.radius) {
+          inFirePatch = true;
+          break;
+        }
+      }
+
+      if (z.burnTimer > 0 || inFirePatch) {
+        if (z.burnTimer > 0) z.burnTimer = Math.max(0, z.burnTimer - dt);
+        if (z.hitFlashTimer <= 0) {
+          (z.torsoMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x9a3412);
+        }
+        if (Math.random() < dt * 4.5) {
+          this.sceneManager.spawnParticles(
+            z.group.position.clone().add(new THREE.Vector3(0, 1.3, 0)),
+            0xf97316,
+            1
+          );
+        }
+        this.damageZombie(z, 22 * dt, state, true);
+        if (z.hp <= 0) continue;
+      }
+
+      if (z.stunTimer > 0) {
+        z.stunTimer = Math.max(0, z.stunTimer - dt);
+        z.upperBody.rotation.z = (Math.random() - 0.5) * 0.28;
+        z.headGroup.rotation.y = (Math.random() - 0.5) * 0.36;
+        (z.torsoMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x0284c7);
+        if (z.stunTimer <= 0 && z.hitFlashTimer <= 0) {
+          (z.torsoMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x000000);
+        }
+        continue;
       }
 
       const dist = Math.hypot(z.group.position.x, z.group.position.z);
@@ -582,6 +928,14 @@ export class ZombieSystem {
         z.leftArm.rotation.x = -0.18 + s * 0.28;
         z.rightArm.rotation.x = 0.08 - s * 0.26;
         z.group.position.y = Math.abs(s) * 0.09;
+
+        if (z.isBoss) {
+          z.stompCooldown -= dt;
+          if (z.stompCooldown <= 0 && Math.abs(s) > 0.94) {
+            z.stompCooldown = 0.45;
+            this.sceneManager.addCameraShake(0.11);
+          }
+        }
       } else {
         // Feral lunging & tearing at the perimeter wall
         z.walkPhase += dt * 9.2;

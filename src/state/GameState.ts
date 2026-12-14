@@ -98,6 +98,18 @@ export class GameState {
   public zombiesRemainingInWave = 0;
   public zombiesToSpawn = 0;
 
+  // Kill-Streak Combo & Active Tactical Commander Abilities
+  public comboCount = 0;
+  public comboTimer = 0;
+  public maxCombo = 0;
+  public napalmCooldown = 0;
+  public empCooldown = 0;
+  public overclockCooldown = 0;
+  public overclockActiveTimer = 0;
+  public weldCooldown = 0;
+  public focusPingPos: { x: number; z: number } | null = null;
+  public focusPingTimer = 0;
+
   // Event Log
   private logCounter = 0;
   public logs: LogMessage[] = [];
@@ -233,6 +245,19 @@ export class GameState {
     this.saveHighScores();
   }
 
+  public registerKill(baseScore: number): { points: number; combo: number } {
+    this.comboCount++;
+    if (this.comboCount > this.maxCombo) {
+      this.maxCombo = this.comboCount;
+    }
+    this.comboTimer = 4.5;
+    const comboMult = 1 + Math.min(2.0, Math.floor(this.comboCount / 5) * 0.25);
+    const pts = Math.round(baseScore * this.getDifficultyScoreMult() * comboMult);
+    this.score += pts;
+    this.saveHighScores();
+    return { points: pts, combo: this.comboCount };
+  }
+
   public reset(): void {
     this.round = 1;
     this.phase = 'prep';
@@ -262,6 +287,16 @@ export class GameState {
     this.zombiesKilled = 0;
     this.zombiesRemainingInWave = 0;
     this.zombiesToSpawn = 0;
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.maxCombo = 0;
+    this.napalmCooldown = 0;
+    this.empCooldown = 0;
+    this.overclockCooldown = 0;
+    this.overclockActiveTimer = 0;
+    this.weldCooldown = 0;
+    this.focusPingPos = null;
+    this.focusPingTimer = 0;
     this.logs = [];
     this.recalcDerivedStats();
     this.addLog('Simulation rebooted. Level 1 (Round 1/3) started!', 'info');
@@ -318,6 +353,25 @@ export class GameState {
 
   public updateEconomy(dt: number, activeTurretFireCount: number): void {
     if (this.phase === 'gameover' || this.isPaused) return;
+
+    this.napalmCooldown = Math.max(0, this.napalmCooldown - dt);
+    this.empCooldown = Math.max(0, this.empCooldown - dt);
+    this.overclockCooldown = Math.max(0, this.overclockCooldown - dt);
+    this.overclockActiveTimer = Math.max(0, this.overclockActiveTimer - dt);
+    this.weldCooldown = Math.max(0, this.weldCooldown - dt);
+
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) {
+        this.comboCount = 0;
+      }
+    }
+    if (this.focusPingTimer > 0) {
+      this.focusPingTimer -= dt;
+      if (this.focusPingTimer <= 0) {
+        this.focusPingPos = null;
+      }
+    }
 
     const targetSun = this.phase === 'prep' ? 1.0 : 0.12;
     this.sunFactor += (targetSun - this.sunFactor) * Math.min(1, dt * 1.2);

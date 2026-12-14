@@ -9,6 +9,12 @@ interface EnergyPulse {
   speed: number;
 }
 
+interface ShieldPulse {
+  ring: THREE.Mesh;
+  wall: THREE.Mesh;
+  progress: number;
+}
+
 export class BaseCompound {
   private scene: THREE.Scene;
   private textures: ProceduralTextures;
@@ -22,8 +28,12 @@ export class BaseCompound {
   private batteryLeds: THREE.Mesh[] = [];
   private minerFans: THREE.Mesh[] = [];
   private energyPulses: EnergyPulse[] = [];
+  private shieldPulses: ShieldPulse[] = [];
   private floodLampMats: THREE.MeshBasicMaterial[] = [];
   private wallStatusMats: THREE.MeshBasicMaterial[] = [];
+
+  private shieldRingGeo = new THREE.RingGeometry(0.94, 1.0, 48);
+  private shieldWallGeo = new THREE.CylinderGeometry(1, 1, 2.1, 48, 1, true);
 
   private bunkerRingMat!: THREE.MeshBasicMaterial;
   private radarDish!: THREE.Object3D;
@@ -66,42 +76,58 @@ export class BaseCompound {
   }
 
   private buildCourtyardAndPerimeterWall(): void {
-    // Inner armored concrete courtyard slab with procedural riveted texture
+    // Inner armored weathered-steel & concrete courtyard slab
     const slabGeo = new THREE.CylinderGeometry(13.5, 13.95, 0.28, 16);
     const slabMat = new THREE.MeshStandardMaterial({
       map: this.textures.concrete,
-      color: 0x64748b,
-      roughness: 0.72,
-      metalness: 0.3,
+      color: 0x3b4452,
+      roughness: 0.85,
+      metalness: 0.28,
     });
     const slab = new THREE.Mesh(slabGeo, slabMat);
     slab.position.y = 0.14;
     slab.receiveShadow = true;
     this.root.add(slab);
 
-    // Glowing floor power conduit channels + animated energy packets
+    // Gritty weathered industrial steel power conduit tracks + muted amber/emerald indicator LEDs
     const conduitDefs: [number, number][] = [
-      [Math.PI * 0.92, 0x38bdf8],  // Solar -> Bunker
-      [-Math.PI * 0.35, 0x10b981], // Battery -> Bunker
-      [0.05, 0xf59e0b],            // Bunker -> ASIC Miners
+      [Math.PI * 0.92, 0xd97706],  // Solar -> Bunker (warm industrial amber)
+      [-Math.PI * 0.35, 0x059669], // Battery -> Bunker (tactical emerald)
+      [0.05, 0xb45309],            // Bunker -> ASIC Miners (warm amber)
     ];
-    const pulseGeo = new THREE.BoxGeometry(0.32, 0.12, 0.65);
+    const steelTrackMat = new THREE.MeshStandardMaterial({
+      color: 0x1e2530,
+      roughness: 0.52,
+      metalness: 0.78,
+    });
+    const trackGeo = new THREE.BoxGeometry(0.46, 0.05, 7.2);
+    const pulseGeo = new THREE.BoxGeometry(0.18, 0.07, 0.42);
 
     conduitDefs.forEach(([ang, colorHex]) => {
+      const track = new THREE.Mesh(trackGeo, steelTrackMat);
+      track.rotation.y = -ang + Math.PI / 2;
+      track.position.set(Math.cos(ang) * 6.4, 0.285, Math.sin(ang) * 6.4);
+      track.receiveShadow = true;
+      this.root.add(track);
+
       const mat = new THREE.MeshBasicMaterial({
         color: colorHex,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.38,
       });
-      const busGeo = new THREE.PlaneGeometry(0.24, 7.2);
+      const busGeo = new THREE.PlaneGeometry(0.1, 7.0);
       const bus = new THREE.Mesh(busGeo, mat);
       bus.rotation.x = -Math.PI / 2;
       bus.rotation.z = -ang + Math.PI / 2;
-      bus.position.set(Math.cos(ang) * 6.4, 0.295, Math.sin(ang) * 6.4);
+      bus.position.set(Math.cos(ang) * 6.4, 0.315, Math.sin(ang) * 6.4);
       this.root.add(bus);
 
       for (let p = 0; p < 2; p++) {
-        const pMat = new THREE.MeshBasicMaterial({ color: colorHex });
+        const pMat = new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.75,
+        });
         const pMesh = new THREE.Mesh(pulseGeo, pMat);
         pMesh.rotation.y = -ang + Math.PI / 2;
         this.root.add(pMesh);
@@ -109,7 +135,7 @@ export class BaseCompound {
           mesh: pMesh,
           angle: ang,
           progress: p * 0.5,
-          speed: 0.45,
+          speed: 0.42,
         });
       }
     });
@@ -118,19 +144,19 @@ export class BaseCompound {
     const bastions = this.getBastionPositions(8);
     const wallMat = new THREE.MeshStandardMaterial({
       map: this.textures.concrete,
-      color: 0x94a3b8,
-      roughness: 0.58,
-      metalness: 0.45,
+      color: 0x6b7785,
+      roughness: 0.74,
+      metalness: 0.36,
     });
     const trimMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      roughness: 0.35,
+      color: 0x111827,
+      roughness: 0.45,
       metalness: 0.78,
     });
     const hazardMat = new THREE.MeshStandardMaterial({
       map: this.textures.hazardStripe,
-      roughness: 0.45,
-      metalness: 0.3,
+      roughness: 0.55,
+      metalness: 0.25,
     });
 
     for (let i = 0; i < bastions.length; i++) {
@@ -153,11 +179,13 @@ export class BaseCompound {
       collar.position.y = 1.66;
       bastionGroup.add(collar);
 
-      // Glowing bastion integrity ring
-      const ringGeo = new THREE.RingGeometry(0.88, 1.06, 16);
+      // Tactical muted emerald/amber bastion integrity indicator LED ring
+      const ringGeo = new THREE.RingGeometry(0.92, 1.04, 16);
       const ringMat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
+        color: 0x10b981,
         side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
       });
       this.wallStatusMats.push(ringMat);
       const ring = new THREE.Mesh(ringGeo, ringMat);
@@ -176,7 +204,7 @@ export class BaseCompound {
         pole.position.z = inward.z;
         bastionGroup.add(pole);
 
-        const lampMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd });
+        const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
         this.floodLampMats.push(lampMat);
         const lampGeo = new THREE.BoxGeometry(0.42, 0.22, 0.22);
         const lamp = new THREE.Mesh(lampGeo, lampMat);
@@ -213,13 +241,13 @@ export class BaseCompound {
 
     const armorMat = new THREE.MeshStandardMaterial({
       map: this.textures.concrete,
-      color: 0x94a3b8,
-      roughness: 0.48,
-      metalness: 0.55,
+      color: 0x6b7785,
+      roughness: 0.62,
+      metalness: 0.45,
     });
     const darkArmorMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.35,
+      color: 0x1e2530,
+      roughness: 0.42,
       metalness: 0.72,
     });
 
@@ -249,9 +277,9 @@ export class BaseCompound {
     mid.castShadow = true;
     bunkerGroup.add(mid);
 
-    // Glowing AI Command Core Visor Ring (blooms cleanly!)
-    const ringGeo = new THREE.TorusGeometry(2.78, 0.11, 8, 32);
-    this.bunkerRingMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    // Tactical Industrial Indicator Visor Ring (emerald/amber LED)
+    const ringGeo = new THREE.TorusGeometry(2.74, 0.075, 8, 32);
+    this.bunkerRingMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
     const ring = new THREE.Mesh(ringGeo, this.bunkerRingMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 2.7;
@@ -311,9 +339,9 @@ export class BaseCompound {
     platform.receiveShadow = true;
     padGroup.add(platform);
 
-    // 4 Corner Approach Guidance Lights around the helipad
+    // 4 Corner Approach Guidance Lights around the helipad (aviation amber)
     const lightGeo = new THREE.SphereGeometry(0.11, 8, 8);
-    const lightMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const lightMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2 + Math.PI / 4;
       const bulb = new THREE.Mesh(lightGeo, lightMat);
@@ -477,8 +505,57 @@ export class BaseCompound {
     }
   }
 
+  public triggerShieldPulse(): void {
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x2dd4bf,
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(this.shieldRingGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.25;
+    ring.scale.setScalar(this.perimeterRadius);
+
+    const wallMat = new THREE.MeshBasicMaterial({
+      color: 0x10b981,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const wall = new THREE.Mesh(this.shieldWallGeo, wallMat);
+    wall.position.y = 1.05;
+    wall.scale.set(this.perimeterRadius, 1, this.perimeterRadius);
+
+    this.root.add(ring, wall);
+    this.shieldPulses.push({ ring, wall, progress: 0 });
+  }
+
   public update(dt: number, state: GameState): void {
     this.syncInfrastructure(state);
+
+    // Animate Emergency Wall Weld protective shield pulse rings (r = 13.5 -> 18m)
+    for (let i = this.shieldPulses.length - 1; i >= 0; i--) {
+      const sp = this.shieldPulses[i];
+      sp.progress += dt / 0.85;
+      if (sp.progress >= 1) {
+        this.root.remove(sp.ring, sp.wall);
+        (sp.ring.material as THREE.Material).dispose();
+        (sp.wall.material as THREE.Material).dispose();
+        this.shieldPulses.splice(i, 1);
+        continue;
+      }
+      const r = this.perimeterRadius + sp.progress * 4.5;
+      const fade = 1 - sp.progress;
+      sp.ring.scale.setScalar(r);
+      (sp.ring.material as THREE.MeshBasicMaterial).opacity = fade * 0.82;
+      sp.wall.scale.set(r, 1 + sp.progress * 0.35, r);
+      (sp.wall.material as THREE.MeshBasicMaterial).opacity = fade * 0.52;
+    }
 
     this.radarDish.rotation.y += dt * 1.45;
     const fanSpeed = state.isBlackout ? 0 : state.minerThrottle * 16;
@@ -487,12 +564,12 @@ export class BaseCompound {
       fan.rotation.x += dt * fanSpeed;
     }
 
-    // Animate glowing energy pulses along floor conduits
+    // Animate muted industrial energy pulses along steel floor conduits
     const flowMult = state.isBlackout ? 0 : 1;
     for (const ep of this.energyPulses) {
       ep.progress = (ep.progress + dt * ep.speed * flowMult) % 1;
       const r = 3.2 + ep.progress * 6.4;
-      ep.mesh.position.set(Math.cos(ep.angle) * r, 0.34, Math.sin(ep.angle) * r);
+      ep.mesh.position.set(Math.cos(ep.angle) * r, 0.33, Math.sin(ep.angle) * r);
       ep.mesh.visible = !state.isBlackout;
     }
 
@@ -515,7 +592,7 @@ export class BaseCompound {
       (led.material as THREE.MeshBasicMaterial).color.setHex(ledColor);
     }
 
-    // Perimeter Bastion Health Accent Rings
+    // Perimeter Bastion Health Indicator LEDs (tactical emerald / amber / crimson)
     const hpRatio = state.bunkerHp / state.bunkerMaxHp;
     const wallHex = state.isBlackout
       ? 0xef4444
@@ -523,17 +600,19 @@ export class BaseCompound {
       ? 0xef4444
       : hpRatio < 0.65
       ? 0xf59e0b
-      : 0x38bdf8;
+      : 0x10b981;
     for (const m of this.wallStatusMats) {
       m.color.setHex(wallHex);
     }
 
-    // Floodlights glow bright white-cyan at night, dim during daylight
-    const lampHex = state.isBlackout ? 0x334155 : state.sunFactor < 0.5 ? 0xe0f2fe : 0x64748b;
+    // Floodlights glow warm halogen white at night, dim weathered steel during daylight
+    const lampHex = state.isBlackout ? 0x7f1d1d : state.sunFactor < 0.5 ? 0xfef3c7 : 0x475569;
     for (const lm of this.floodLampMats) {
       lm.color.setHex(lampHex);
     }
 
-    this.bunkerRingMat.color.setHex(state.isBlackout ? 0xef4444 : 0x38bdf8);
+    this.bunkerRingMat.color.setHex(
+      state.isBlackout ? 0xef4444 : hpRatio < 0.4 ? 0xf59e0b : 0x10b981
+    );
   }
 }

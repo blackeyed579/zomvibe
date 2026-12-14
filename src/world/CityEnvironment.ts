@@ -3,12 +3,48 @@ import { ProceduralTextures } from './ProceduralTextures';
 
 interface StreetLightRig {
   bulbMat: THREE.MeshBasicMaterial;
-  coneMat: THREE.MeshBasicMaterial;
+  coneMat: THREE.ShaderMaterial;
   poolMat: THREE.MeshBasicMaterial;
   pointLight?: THREE.PointLight;
   baseIntensity: number;
   flickerSeed: number;
   isFaulty: boolean;
+}
+
+interface FireSmokePuff {
+  mesh: THREE.Mesh;
+  phase: number;
+  speed: number;
+  driftX: number;
+  driftZ: number;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+}
+
+interface FireEmitter {
+  flames: { mesh: THREE.Mesh; baseScaleY: number; phase: number }[];
+  smoke: FireSmokePuff[];
+  light?: THREE.PointLight;
+  baseIntensity: number;
+  seed: number;
+}
+
+interface SearchlightRig {
+  turretPivot: THREE.Group;
+  coneMat: THREE.ShaderMaterial;
+  bulbMat: THREE.MeshBasicMaterial;
+  baseYaw: number;
+  sweepArc: number;
+  speed: number;
+  phase: number;
+}
+
+export interface ExplosiveBarrel {
+  id: number;
+  mesh: THREE.Group;
+  pos: THREE.Vector3;
+  alive: boolean;
 }
 
 export class CityEnvironment {
@@ -17,15 +53,58 @@ export class CityEnvironment {
   private streetLights: StreetLightRig[] = [];
   private hazardLights: THREE.Mesh[] = [];
   private windowMats: THREE.MeshBasicMaterial[] = [];
+  private fireEmitters: FireEmitter[] = [];
+  private searchlights: SearchlightRig[] = [];
+  private barrelBeaconMats: THREE.MeshBasicMaterial[] = [];
+  public explosiveBarrels: ExplosiveBarrel[] = [];
 
   constructor(scene: THREE.Scene, textures: ProceduralTextures) {
     this.textures = textures;
     this.buildAvenuesAndCrosswalks();
     this.buildCityStreetlights();
     this.buildPerimeterTripodFloodlights();
+    this.buildCitadelSearchlights();
     this.buildCityBlocks();
     this.buildUrbanPropsAndVehicles();
+    this.buildExplosiveBarrels();
     scene.add(this.root);
+  }
+
+  private createVolumetricConeMaterial(colorHex: number, opacity: number): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(colorHex) },
+        opacity: { value: opacity },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          vUv = uv;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          vNormal = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPosition.xyz);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float opacity;
+        varying vec2 vUv;
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          float fresnel = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 1.7);
+          float vFade = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+          gl_FragColor = vec4(uColor, opacity * fresnel * vFade);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
   }
 
   private createBuildingWindowTexture(baseHex: string, accentHex: string): THREE.CanvasTexture {
@@ -171,6 +250,69 @@ export class CityEnvironment {
       opacity: 0.76,
     });
     const barrierGeo = new THREE.BoxGeometry(2.1, 0.85, 0.65);
+    const sandbagGeo = new THREE.CapsuleGeometry(0.16, 0.38, 4, 6);
+    sandbagGeo.rotateZ(Math.PI / 2);
+    const sandbagMatA = new THREE.MeshStandardMaterial({ color: 0x7c6f58, roughness: 0.94 });
+    const sandbagMatB = new THREE.MeshStandardMaterial({ color: 0x675b46, roughness: 0.96 });
+
+    const fencePostGeo = new THREE.CylinderGeometry(0.04, 0.05, 1.35, 6);
+    const wireStrandGeo = new THREE.CylinderGeometry(0.012, 0.012, 3.0, 4);
+    wireStrandGeo.rotateZ(Math.PI / 2);
+    const wireCoilGeo = new THREE.TorusGeometry(0.28, 0.02, 5, 12);
+    const steelMat = new THREE.MeshStandardMaterial({
+      color: 0x525e6e,
+      roughness: 0.55,
+      metalness: 0.72,
+    });
+
+    const addSandbagBarricade = (parent: THREE.Group, x: number, z: number, rotY: number) => {
+      const sbGroup = new THREE.Group();
+      sbGroup.position.set(x, 0, z);
+      sbGroup.rotation.y = rotY;
+      for (let row = 0; row < 3; row++) {
+        const cols = 4 - (row === 2 ? 1 : 0);
+        for (let col = 0; col < cols; col++) {
+          const bag = new THREE.Mesh(sandbagGeo, (row + col) % 2 === 0 ? sandbagMatA : sandbagMatB);
+          bag.position.set(
+            (col - (cols - 1) / 2) * 0.62 + (row % 2) * 0.14,
+            0.16 + row * 0.25,
+            ((col + row) % 2 - 0.5) * 0.08
+          );
+          bag.rotation.y = ((col % 3) - 1) * 0.08;
+          bag.castShadow = true;
+          bag.receiveShadow = true;
+          sbGroup.add(bag);
+        }
+      }
+      parent.add(sbGroup);
+    };
+
+    const addBarbedWireFence = (parent: THREE.Group, x: number, z: number, rotY: number) => {
+      const fw = new THREE.Group();
+      fw.position.set(x, 0, z);
+      fw.rotation.y = rotY;
+
+      for (const px of [-1.45, 0, 1.45]) {
+        const post = new THREE.Mesh(fencePostGeo, steelMat);
+        post.position.set(px, 0.66, 0);
+        post.rotation.z = px === 0 ? 0.04 : -0.05;
+        post.castShadow = true;
+        fw.add(post);
+      }
+      for (const wy of [0.42, 0.82, 1.18]) {
+        const wire = new THREE.Mesh(wireStrandGeo, steelMat);
+        wire.position.set(0, wy, 0);
+        fw.add(wire);
+      }
+      for (let c = -3; c <= 3; c++) {
+        const coil = new THREE.Mesh(wireCoilGeo, steelMat);
+        coil.position.set(c * 0.42, 0.72, (c % 2) * 0.06);
+        coil.rotation.y = 0.55 + (c % 2) * 0.3;
+        coil.rotation.x = 0.22;
+        fw.add(coil);
+      }
+      parent.add(fw);
+    };
 
     for (let i = 0; i < 4; i++) {
       const roadGroup = new THREE.Group();
@@ -244,6 +386,14 @@ export class CityEnvironment {
         roadGroup.add(barrier);
       }
 
+      // Sandbag Barricades & Barbed-Wire Fence Segments flanking the street approaches
+      addSandbagBarricade(roadGroup, -4.15, 18.0, 0.28);
+      addSandbagBarricade(roadGroup, 4.15, 18.0, -0.28);
+      addBarbedWireFence(roadGroup, -6.5, 16.9, 0.18);
+      addBarbedWireFence(roadGroup, 6.5, 16.9, -0.18);
+      addBarbedWireFence(roadGroup, -5.6, 23.4, -0.22);
+      addBarbedWireFence(roadGroup, 5.6, 23.4, 0.22);
+
       this.root.add(roadGroup);
     }
   }
@@ -304,15 +454,8 @@ export class CityEnvironment {
         bulb.position.set(inwardDir * 1.65, 5.92, 0);
         lampUnit.add(bulb);
 
-        // Volumetric golden light cone beaming onto the street (soft additive glow)
-        const coneMat = new THREE.MeshBasicMaterial({
-          color: 0xfef08a,
-          transparent: true,
-          opacity: 0.08,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        });
+        // Soft volumetric golden light cone beaming onto the street (Fresnel + vertical shader fade)
+        const coneMat = this.createVolumetricConeMaterial(0xfef08a, 0.28);
         const cone = new THREE.Mesh(coneGeo, coneMat);
         cone.position.set(inwardDir * 1.65, 2.95, 0);
         lampUnit.add(cone);
@@ -414,15 +557,8 @@ export class CityEnvironment {
       panel.position.set(0, 0, 0.12);
       head.add(panel);
 
-      // Forward-angled volumetric warm beam cone (soft additive)
-      const coneMat = new THREE.MeshBasicMaterial({
-        color: 0xfef3c7,
-        transparent: true,
-        opacity: 0.09,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
+      // Forward-angled soft volumetric warm beam cone (Fresnel + vertical shader fade)
+      const coneMat = this.createVolumetricConeMaterial(0xfef3c7, 0.32);
       const cone = new THREE.Mesh(coneGeo, coneMat);
       cone.rotation.x = -Math.PI * 0.36;
       cone.position.set(0, 1.45, 3.8);
@@ -455,6 +591,84 @@ export class CityEnvironment {
         baseIntensity: 2.05,
         flickerSeed: 37.5 + i * 9.1,
         isFaulty: i % 2 === 0, // Subtle generator stutter on half the work floodlights
+      });
+    }
+  }
+
+  private buildCitadelSearchlights(): void {
+    // 2 Rotating warm-white volumetric searchlight beams mounted on opposite perimeter corners
+    const towerMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.45,
+      metalness: 0.72,
+    });
+    const housingMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.38,
+      metalness: 0.78,
+    });
+
+    const poleGeo = new THREE.CylinderGeometry(0.14, 0.22, 3.6, 8);
+    const drumGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.92, 12);
+    drumGeo.rotateX(Math.PI / 2);
+    const lensGeo = new THREE.CircleGeometry(0.36, 12);
+
+    // Cone apex at origin extending +28m along +Z
+    const searchConeGeo = new THREE.ConeGeometry(4.2, 28, 22, 1, true);
+    searchConeGeo.translate(0, -14, 0);
+    searchConeGeo.rotateX(-Math.PI / 2);
+
+    const configs = [
+      { angle: Math.PI / 4, speed: 0.48, phase: 0 },
+      { angle: (5 * Math.PI) / 4, speed: 0.42, phase: Math.PI * 0.65 },
+    ];
+
+    for (const cfg of configs) {
+      const dist = 14.3;
+      const sx = Math.cos(cfg.angle) * dist;
+      const sz = Math.sin(cfg.angle) * dist;
+
+      const mount = new THREE.Group();
+      mount.position.set(sx, 0, sz);
+
+      const pole = new THREE.Mesh(poleGeo, towerMat);
+      pole.position.y = 1.8;
+      pole.castShadow = true;
+      mount.add(pole);
+
+      const turretPivot = new THREE.Group();
+      turretPivot.position.y = 3.65;
+      const baseYaw = Math.atan2(sx, sz);
+      turretPivot.rotation.y = baseYaw;
+      mount.add(turretPivot);
+
+      const head = new THREE.Group();
+      head.rotation.x = 0.13;
+      turretPivot.add(head);
+
+      const drum = new THREE.Mesh(drumGeo, housingMat);
+      drum.castShadow = true;
+      head.add(drum);
+
+      const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+      const lens = new THREE.Mesh(lensGeo, bulbMat);
+      lens.position.z = 0.47;
+      head.add(lens);
+
+      const coneMat = this.createVolumetricConeMaterial(0xf5f7ff, 0.22);
+      const cone = new THREE.Mesh(searchConeGeo, coneMat);
+      cone.position.z = 0.45;
+      head.add(cone);
+
+      this.root.add(mount);
+      this.searchlights.push({
+        turretPivot,
+        coneMat,
+        bulbMat,
+        baseYaw,
+        sweepArc: 0.85,
+        speed: cfg.speed,
+        phase: cfg.phase,
       });
     }
   }
@@ -695,33 +909,204 @@ export class CityEnvironment {
       this.root.add(tree);
     });
 
-    // 2. Realistic Multi-Part Abandoned Vehicles (Armored RV, Fire Truck, Sedan, Taxi)
-    this.spawnVehicle(16.8, -10.8, 0.35, 0x6b7280, 'rv');
-    this.spawnVehicle(-17.5, 11.5, -0.45, 0x8f1d1d, 'truck');
-    this.spawnVehicle(-11.2, -26.0, 0.18, 0x2b4566, 'sedan');
-    this.spawnVehicle(11.4, 27.5, -0.22, 0xb5891b, 'sedan');
+    // 2. Realistic Multi-Part Abandoned Vehicles (2 Burning Wrecks near perimeter corners + 2 abandoned sedans)
+    this.spawnVehicle(16.8, -10.8, 0.35, 0x4b5563, 'rv', true);
+    this.spawnVehicle(-17.5, 11.5, -0.45, 0x7a1c1c, 'truck', true);
+    this.spawnVehicle(-11.2, -26.0, 0.18, 0x2b4566, 'sedan', false);
+    this.spawnVehicle(11.4, 27.5, -0.22, 0xb5891b, 'sedan', false);
 
-    // 3. Rusted Red Oil Barrels near the street barricades
+    // 3. Rusted Oil & Burning Fire Barrels near the street barricades
     const barrelGeo = new THREE.CylinderGeometry(0.36, 0.38, 1.02, 12);
     const barrelMat = new THREE.MeshStandardMaterial({
       color: 0x8c2323,
       roughness: 0.62,
       metalness: 0.45,
     });
-    const barrelSpots: [number, number][] = [
-      [-5.6, 17.2],
-      [-6.3, 17.6],
-      [5.6, -17.2],
-      [6.2, -16.8],
-      [17.2, 5.6],
-      [-17.2, -5.6],
+    const burnBarrelMat = new THREE.MeshStandardMaterial({
+      color: 0x292524,
+      roughness: 0.85,
+      metalness: 0.55,
+    });
+    const emberMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+    const barrelSpots: [number, number, boolean][] = [
+      [-5.6, 17.2, true],
+      [-6.3, 17.6, false],
+      [5.6, -17.2, true],
+      [6.2, -16.8, false],
+      [17.2, 5.6, false],
+      [-17.2, -5.6, false],
     ];
-    for (const [bx, bz] of barrelSpots) {
-      const barrel = new THREE.Mesh(barrelGeo, barrelMat);
+    barrelSpots.forEach(([bx, bz, isBurning], idx) => {
+      const barrel = new THREE.Mesh(barrelGeo, isBurning ? burnBarrelMat : barrelMat);
       barrel.position.set(bx, 0.51, bz);
       barrel.castShadow = true;
       this.root.add(barrel);
+
+      if (isBurning) {
+        const ember = new THREE.Mesh(new THREE.CircleGeometry(0.32, 10), emberMat);
+        ember.rotation.x = -Math.PI / 2;
+        ember.position.set(bx, 1.03, bz);
+        this.root.add(ember);
+        this.addFireEffect(this.root, bx, 1.02, bz, 0.62, false, 19.3 + idx * 7.1);
+      }
+    });
+  }
+
+  private buildExplosiveBarrels(): void {
+    // 6 Bright Red/Yellow Hazard-Banded Interactive Explosive Fuel Barrels along avenue choke points
+    const drumGeo = new THREE.CylinderGeometry(0.42, 0.44, 1.18, 14);
+    const bandGeo = new THREE.CylinderGeometry(0.436, 0.436, 0.34, 14);
+    const capGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.08, 8);
+
+    const drumMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      roughness: 0.4,
+      metalness: 0.48,
+    });
+    const bandMat = new THREE.MeshStandardMaterial({
+      map: this.textures.hazardStripe,
+      color: 0xfacc15,
+      roughness: 0.45,
+      metalness: 0.25,
+    });
+
+    const barrelLocations: [number, number][] = [
+      [-2.2, 24.5],
+      [2.3, 31.0],
+      [2.2, -24.5],
+      [-2.3, -31.0],
+      [25.0, 2.2],
+      [-25.0, -2.2],
+    ];
+
+    barrelLocations.forEach(([bx, bz], i) => {
+      const group = new THREE.Group();
+      group.position.set(bx, 0, bz);
+
+      const drum = new THREE.Mesh(drumGeo, drumMat);
+      drum.position.y = 0.59;
+      drum.castShadow = true;
+      drum.receiveShadow = true;
+      group.add(drum);
+
+      const band = new THREE.Mesh(bandGeo, bandMat);
+      band.position.y = 0.62;
+      group.add(band);
+
+      const beaconMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+      this.barrelBeaconMats.push(beaconMat);
+      const cap = new THREE.Mesh(capGeo, beaconMat);
+      cap.position.set(0.14, 1.2, 0);
+      group.add(cap);
+
+      this.root.add(group);
+      this.explosiveBarrels.push({
+        id: i + 1,
+        mesh: group,
+        pos: new THREE.Vector3(bx, 0, bz),
+        alive: true,
+      });
+    });
+  }
+
+  public detonateBarrelAt(pos: THREE.Vector3, radius: number): { pos: THREE.Vector3 } | null {
+    let closest: ExplosiveBarrel | null = null;
+    let bestDist = Infinity;
+    for (const b of this.explosiveBarrels) {
+      if (!b.alive) continue;
+      const d = Math.hypot(b.pos.x - pos.x, b.pos.z - pos.z);
+      if (d <= radius && d < bestDist) {
+        bestDist = d;
+        closest = b;
+      }
     }
+    if (!closest) return null;
+    closest.alive = false;
+    closest.mesh.visible = false;
+    return { pos: closest.pos.clone() };
+  }
+
+  public respawnBarrels(): void {
+    for (const b of this.explosiveBarrels) {
+      b.alive = true;
+      b.mesh.visible = true;
+    }
+  }
+
+  private addFireEffect(
+    parent: THREE.Object3D,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+    withPointLight: boolean,
+    seed: number
+  ): void {
+    const flameColors = [0xdc2626, 0xf97316, 0xfef08a];
+    const flameScales: [number, number][] = [
+      [0.48 * scale, 1.35 * scale],
+      [0.34 * scale, 1.05 * scale],
+      [0.2 * scale, 0.72 * scale],
+    ];
+
+    const flames: { mesh: THREE.Mesh; baseScaleY: number; phase: number }[] = [];
+    const coneGeo = new THREE.ConeGeometry(1, 1, 8);
+    coneGeo.translate(0, 0.5, 0);
+
+    flameColors.forEach((col, idx) => {
+      const fMat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: idx === 2 ? 0.92 : 0.74,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(coneGeo, fMat);
+      const [rw, rh] = flameScales[idx];
+      mesh.scale.set(rw, rh, rw);
+      mesh.position.set(x + (idx - 1) * 0.05 * scale, y, z);
+      parent.add(mesh);
+      flames.push({ mesh, baseScaleY: rh, phase: seed + idx * 2.1 });
+    });
+
+    const smokeGeo = new THREE.DodecahedronGeometry(0.36 * scale, 1);
+    const smoke: FireSmokePuff[] = [];
+    for (let s = 0; s < 5; s++) {
+      const sMat = new THREE.MeshBasicMaterial({
+        color: 0x18181b,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+      const puff = new THREE.Mesh(smokeGeo, sMat);
+      puff.position.set(x, y + 0.5 * scale, z);
+      parent.add(puff);
+      smoke.push({
+        mesh: puff,
+        phase: (s / 5) + (seed % 1),
+        speed: 0.38 + (s % 2) * 0.1,
+        driftX: (s % 2 === 0 ? 1 : -1) * 0.25 * scale,
+        driftZ: ((s % 3) - 1) * 0.2 * scale,
+        baseX: x,
+        baseY: y + 0.45 * scale,
+        baseZ: z,
+      });
+    }
+
+    let light: THREE.PointLight | undefined;
+    if (withPointLight) {
+      light = new THREE.PointLight(0xff6b1a, 2.5, 16, 1.5);
+      light.position.set(x, y + 1.1 * scale, z);
+      parent.add(light);
+    }
+
+    this.fireEmitters.push({
+      flames,
+      smoke,
+      light,
+      baseIntensity: 2.5,
+      seed,
+    });
   }
 
   private spawnVehicle(
@@ -729,7 +1114,8 @@ export class CityEnvironment {
     z: number,
     rotY: number,
     colorHex: number,
-    style: 'sedan' | 'truck' | 'rv'
+    style: 'sedan' | 'truck' | 'rv',
+    isBurning = false
   ): void {
     const car = new THREE.Group();
     car.position.set(x, 0, z);
@@ -891,10 +1277,16 @@ export class CityEnvironment {
       this.hazardLights.push(hz);
     }
 
+    if (isBurning) {
+      const fireY = style === 'rv' ? 1.55 : 1.38;
+      const fireZ = style === 'rv' ? 1.2 : 0.9;
+      this.addFireEffect(car, 0, fireY, fireZ, 1.18, true, x * 1.7 + z * 0.9);
+    }
+
     this.root.add(car);
   }
 
-  public update(sunFactor: number, isBlackout: boolean): void {
+  public update(sunFactor: number, isBlackout: boolean, dt = 0.016): void {
     const nowSec = performance.now() * 0.001;
     // Dimmer, moodier night illumination with realistic electrical lamp flicker/blinking
     const nightStrength = Math.max(0.12, 1 - sunFactor * 0.88);
@@ -915,7 +1307,7 @@ export class CityEnvironment {
       }
 
       const eff = nightStrength * powerMult * flicker;
-      sl.coneMat.opacity = 0.055 * eff;
+      sl.coneMat.uniforms.opacity.value = 0.28 * eff;
       sl.poolMat.opacity = 0.36 * eff;
       sl.bulbMat.color.setHex(
         flicker < 0.2 ? 0x3f3728 : isBlackout ? 0x991b1b : 0xf2c96b
@@ -924,6 +1316,51 @@ export class CityEnvironment {
         sl.pointLight.intensity = sl.baseIntensity * eff;
         sl.pointLight.color.setHex(isBlackout ? 0xef4444 : 0xf5be69);
       }
+    }
+
+    // Animate 2 Sweeping Citadel Searchlights across the dark avenues at night
+    const searchStrength = isBlackout ? 0.08 : Math.max(0.06, 1 - sunFactor * 0.94);
+    for (const sr of this.searchlights) {
+      sr.turretPivot.rotation.y =
+        sr.baseYaw + Math.sin(nowSec * sr.speed + sr.phase) * sr.sweepArc;
+      sr.coneMat.uniforms.opacity.value = 0.26 * searchStrength;
+      sr.bulbMat.color.setHex(isBlackout ? 0x7f1d1d : sunFactor < 0.5 ? 0xfef9c3 : 0x94a3b8);
+    }
+
+    // Animate burning wrecked vehicles & fire barrels (flickering flames, rising smoke, warm light)
+    for (const fe of this.fireEmitters) {
+      const f1 = Math.sin(nowSec * 13.7 + fe.seed);
+      const f2 = Math.cos(nowSec * 21.3 + fe.seed * 1.4);
+      const flicker = 0.82 + 0.18 * (f1 * 0.6 + f2 * 0.4);
+
+      for (const fl of fe.flames) {
+        const localFlick = 0.82 + Math.sin(nowSec * 16.5 + fl.phase) * 0.24;
+        fl.mesh.scale.y = fl.baseScaleY * localFlick;
+        fl.mesh.rotation.y = nowSec * 2.5 + fl.phase;
+      }
+
+      for (const sm of fe.smoke) {
+        sm.phase = (sm.phase + dt * sm.speed) % 1;
+        const p = sm.phase;
+        sm.mesh.position.set(
+          sm.baseX + sm.driftX * p + Math.sin(nowSec * 1.8 + p * 6) * 0.14,
+          sm.baseY + p * 3.1,
+          sm.baseZ + sm.driftZ * p
+        );
+        const s = 0.65 + p * 1.65;
+        sm.mesh.scale.setScalar(s);
+        (sm.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.44;
+      }
+
+      if (fe.light) {
+        fe.light.intensity = fe.baseIntensity * flicker * (0.7 + nightStrength * 0.45);
+      }
+    }
+
+    // Subtle warning pulse on interactive explosive fuel barrels
+    const pulse = 0.55 + 0.45 * Math.sin(nowSec * 4.5);
+    for (const bm of this.barrelBeaconMats) {
+      bm.color.setRGB(1.0, 0.55 + pulse * 0.35, 0.08);
     }
 
     // Blink abandoned vehicle hazard lights & fire truck roof bar

@@ -36,137 +36,107 @@
     <!-- SUBTLE VIGNETTE & SCANLINE FRAME -->
     <div class="hud-vignette" aria-hidden="true"></div>
 
-    <!-- TOP TELEMETRY BAR: COMPACT TACTICAL COMMAND MODULES -->
+    <!-- 3D FLOATING COMBAT FX LAYER -->
+    <div id="floating-fx-layer" aria-hidden="true"></div>
+
+    <!-- SLIM SINGLE-ROW TOP HUD BAR (MAX 48PX) -->
     <header id="top-hud">
-      <!-- BRAND / CAMPAIGN / SCORE MODULE -->
-      <div class="hud-panel brand-block">
-        <div class="brand-top-row">
-          <div class="brand-logo">
-            <span class="logo-mark"></span>
-            ZOMVIBE<span class="domain">.COM</span>
-          </div>
-          <button class="menu-trigger-btn" id="btn-open-menu" title="Pause, Restart & High Scores (Esc)">
-            MENU
-          </button>
+      <!-- LEFT CLUSTER: BRAND + WALL HP + WAVE + SCORE -->
+      <div class="hud-cluster hud-left hud-panel">
+        <div class="brand-logo-compact" title="ZOMVIBE.COM">
+          <span class="logo-mark"></span>
+          <span class="brand-name">ZOMVIBE</span>
         </div>
 
-        <div class="level-progress-box">
-          <div class="wave-badge" id="hud-wave-badge">LV.1 • R1/3 • PREP</div>
-          <div class="round-pips" id="hud-round-pips" title="3 Rounds per Campaign Level">
-            <span class="pip active">R1</span>
-            <span class="pip">R2</span>
-            <span class="pip">R3</span>
+        <div class="wall-hp-pill" title="Perimeter Wall Integrity">
+          <svg class="pill-icon heart-icon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+          </svg>
+          <div class="wall-hp-meta">
+            <span id="hud-bunker-hp">1000/1000</span>
+            <div class="mini-hp-track">
+              <div class="mini-hp-fill" id="hud-bunker-bar" style="width: 100%"></div>
+            </div>
           </div>
         </div>
 
-        <div class="score-strip">
-          <span>SCORE <strong id="hud-score">0</strong></span>
-          <span class="divider">|</span>
-          <span>BEST <strong id="hud-best-score">0</strong></span>
-          <span class="divider">|</span>
-          <span id="hud-username" class="hud-user-tag" title="Logged-in Commander">Guest</span>
+        <div class="wave-badge" id="hud-wave-badge">LV.1 • R1/3</div>
+
+        <div class="score-pill" title="Current Score">
+          <span class="score-lbl">PTS</span>
+          <strong id="hud-score">0</strong>
+        </div>
+      </div>
+
+      <!-- CENTER CLUSTER: DAY/NIGHT STATUS + DIFFICULTY -->
+      <div class="hud-cluster hud-center hud-panel">
+        <div class="day-night-pill" id="hud-phase-pill">
+          <span id="hud-time-icon" class="time-dot">☀️</span>
+          <span id="hud-time-label">DAY • 100%</span>
         </div>
 
         <div class="difficulty-row" title="Select Zombie Swarm Difficulty">
-          <button class="diff-btn active" data-diff="normal">NORMAL</button>
-          <button class="diff-btn" data-diff="hard">HARD</button>
-          <button class="diff-btn ultra" data-diff="ultrahard">ULTRA</button>
-        </div>
-
-        <div class="clock-bar">
-          <span id="hud-time-icon" class="time-dot"></span>
-          <span id="hud-time-label">Solar 100% • Global R1</span>
+          <button class="diff-btn active" data-diff="normal" type="button" title="Normal (1.0x Score)">N</button>
+          <button class="diff-btn" data-diff="hard" type="button" title="Hard (1.75x Score)">H</button>
+          <button class="diff-btn ultra" data-diff="ultrahard" type="button" title="Ultra Hard (3.0x Score)">U</button>
         </div>
       </div>
 
-      <!-- 1. ENERGY PILLAR (Solar kW + Battery kWh) -->
-      <div class="hud-panel resource-card energy-card" id="card-energy">
-        <div class="card-header">
-          <span class="card-title">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
-            </svg>
-            ENERGY GRID
-          </span>
-          <span class="card-badge" id="hud-net-kw">+7.8 kW NET</span>
+      <!-- RIGHT CLUSTER: 3 INLINE RESOURCES + SHOP [B] + MENU -->
+      <div class="hud-cluster hud-right hud-panel">
+        <div class="res-pill res-energy" id="card-energy" title="Battery Storage &amp; Net Grid Power">
+          <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+          </svg>
+          <div class="res-text">
+            <span class="res-val"><strong id="hud-battery-kwh">45.0</strong> kWh</span>
+            <span class="res-sub positive" id="hud-net-kw">+7.8 kW</span>
+          </div>
+          <div class="mini-res-track">
+            <div class="mini-res-fill energy-fill" id="hud-battery-bar" style="width: 90%"></div>
+          </div>
         </div>
-        <div class="card-main-value">
-          <span id="hud-battery-kwh">45.0</span>
-          <small>/ <span id="hud-battery-max">50</span> kWh</small>
-        </div>
-        <div class="progress-track">
-          <div class="progress-fill energy-fill" id="hud-battery-bar" style="width: 90%"></div>
-        </div>
-        <div class="card-sub-row">
-          <span>SOLAR <strong id="hud-solar-kw">14.0 kW</strong> <small>L<span id="hud-solar-lvl">1</span></small></span>
-          <span>LOAD <strong id="hud-load-kw">6.2 kW</strong></span>
-        </div>
-      </div>
 
-      <!-- 2. BITCOIN PILLAR (Hashrate TH/s + BTC Balance) -->
-      <div class="hud-panel resource-card btc-card" id="card-btc">
-        <div class="card-header">
-          <span class="card-title">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M9.5 8h4a2 2 0 0 1 0 4h-4m0 0h4.5a2 2 0 0 1 0 4h-4.5m2-10v12" />
-            </svg>
-            BTC MINING
-          </span>
-          <span class="card-badge btc-badge" id="hud-hashrate">140 TH/s</span>
+        <div class="res-pill res-btc" id="card-btc" title="Bitcoin Wallet &amp; ASIC Hashrate">
+          <span class="btc-glyph">₿</span>
+          <div class="res-text">
+            <strong class="res-val btc-val" id="hud-btc-balance">0.0550</strong>
+            <span class="res-sub" id="hud-hashrate">140 TH/s</span>
+          </div>
         </div>
-        <div class="card-main-value btc-value">
-          <span class="btc-sym">₿</span><span id="hud-btc-balance">0.0550</span>
-        </div>
-        <div class="throttle-row">
-          <label for="miner-throttle">ASIC</label>
-          <input type="range" id="miner-throttle" min="0" max="100" step="5" value="100" />
-          <span id="miner-throttle-val">100%</span>
-        </div>
-        <div class="card-sub-row">
-          <span>RIGS <strong>L<span id="hud-miner-lvl">1</span></strong></span>
-          <span>DRAW <strong id="hud-miner-kw">6.0 kW</strong></span>
-          <span><strong id="hud-btc-rate">+0.0029 ₿/s</strong></span>
-        </div>
-      </div>
 
-      <!-- 3. AMMO & AI TURRET PILLAR -->
-      <div class="hud-panel resource-card ammo-card" id="card-ammo">
-        <div class="card-header">
-          <span class="card-title">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="8" />
-              <path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
-            </svg>
-            AI FIREPOWER
-          </span>
-          <span class="card-badge ammo-badge" id="hud-turret-count">2 / 8 Towers</span>
+        <div class="res-pill res-ammo" id="card-ammo" title="Turret Ammunition &amp; Active Towers">
+          <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="8" />
+            <path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
+          </svg>
+          <div class="res-text">
+            <strong class="res-val ammo-val" id="hud-ammo-count">650</strong>
+            <span class="res-sub" id="hud-turret-count">2/8</span>
+          </div>
         </div>
-        <div class="card-main-value ammo-value">
-          <span id="hud-ammo-count">650</span>
-          <small>ROUNDS</small>
-        </div>
-        <div class="doctrine-row">
-          <button class="doc-btn" data-doctrine="conserve" title="High AI compute, slow fire, +45% damage/ammo">ECO-AIM</button>
-          <button class="doc-btn active" data-doctrine="balanced" title="Standard AI targeting & fire rate">BALANCED</button>
-          <button class="doc-btn" data-doctrine="overdrive" title="Rapid fire +40% ROF, higher ammo & power burn">OVERDRIVE</button>
-        </div>
-        <div class="card-sub-row">
-          <span>TIER <strong id="hud-turret-lvl">Mk 1</strong></span>
-          <span>WALL HP <strong id="hud-bunker-hp">1000 / 1000</strong></span>
-        </div>
+
+        <button class="shop-toggle-btn" id="btn-toggle-shop" type="button" title="Toggle Dropship &amp; Grid Terminal (B)">
+          SHOP <kbd>B</kbd>
+        </button>
+
+        <button class="menu-trigger-btn" id="btn-open-menu" type="button" title="Pause, Restart &amp; High Scores (Esc)">
+          ⏸ MENU
+        </button>
       </div>
     </header>
 
-    <!-- ALERT / STATUS BANNER -->
-    <div id="alert-banner" class="hidden">LOW BATTERY kWh — THROTTLE BITCOIN MINERS OR UPGRADE SOLAR</div>
+    <!-- TOP-CENTER STACK: KILL STREAK COMBO + CRITICAL ALERTS -->
+    <div id="top-center-stack">
+      <div id="hud-combo-badge" class="hidden">🔥 3x STREAK • 1.0x PTS</div>
+      <div id="alert-banner" class="hidden">LOW BATTERY kWh — THROTTLE BITCOIN MINERS OR UPGRADE SOLAR</div>
+    </div>
 
-    <!-- RIGHT SIDEBAR: SLEEK DRONE DROPSHIP TERMINAL -->
+    <!-- RIGHT DRAWER: AUTO-COLLAPSING DROPSHIP & GRID TERMINAL -->
     <aside id="drone-shop" class="hud-panel">
       <div class="shop-header">
         <div>
-          <h2>DROPSHIP TERMINAL</h2>
-          <p>Orbital quadcopter logistics • ₿ BTC</p>
+          <h2>DROPSHIP &amp; GRID</h2>
         </div>
         <div class="shop-header-right">
           <div class="drone-status-pill" id="hud-drone-status">PAD READY</div>
@@ -174,8 +144,25 @@
         </div>
       </div>
 
+      <!-- COMPACT GRID & AI CONTROL STRIP -->
+      <div class="shop-grid-strip">
+        <div class="grid-strip-row">
+          <label for="miner-throttle">ASIC <strong id="miner-throttle-val">100%</strong></label>
+          <input type="range" id="miner-throttle" min="0" max="100" step="5" value="100" />
+          <span class="grid-draw-chip" id="hud-miner-kw">6.0 kW</span>
+        </div>
+        <div class="grid-strip-row doctrine-strip">
+          <span class="strip-label">AI FIRE</span>
+          <div class="doctrine-row">
+            <button class="doc-btn" data-doctrine="conserve" type="button" title="High AI compute, slow fire, +45% damage/ammo">ECO</button>
+            <button class="doc-btn active" data-doctrine="balanced" type="button" title="Standard AI targeting &amp; fire rate">BAL</button>
+            <button class="doc-btn" data-doctrine="overdrive" type="button" title="Rapid fire +40% ROF, higher ammo &amp; power burn">OVR</button>
+          </div>
+        </div>
+      </div>
+
       <div class="shop-items">
-        <button class="shop-btn cat-ammo" id="buy-ammo">
+        <button class="shop-btn cat-ammo" id="buy-ammo" type="button">
           <div class="shop-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
@@ -188,7 +175,7 @@
           <div class="shop-cost">₿ <span id="cost-ammo">0.0150</span></div>
         </button>
 
-        <button class="shop-btn cat-weapon" id="buy-turret">
+        <button class="shop-btn cat-weapon" id="buy-turret" type="button">
           <div class="shop-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4" />
@@ -202,7 +189,7 @@
           <div class="shop-cost">₿ <span id="cost-turret">0.0280</span></div>
         </button>
 
-        <button class="shop-btn cat-weapon" id="buy-rifle-upgrade">
+        <button class="shop-btn cat-weapon" id="buy-rifle-upgrade" type="button">
           <div class="shop-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M12 19V5m0 0l-6 6m6-6l6 6" />
@@ -215,7 +202,7 @@
           <div class="shop-cost">₿ <span id="cost-rifle-up">0.0420</span></div>
         </button>
 
-        <button class="shop-btn cat-solar" id="buy-solar">
+        <button class="shop-btn cat-solar" id="buy-solar" type="button">
           <div class="shop-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="4" />
@@ -229,7 +216,7 @@
           <div class="shop-cost">₿ <span id="cost-solar">0.0240</span></div>
         </button>
 
-        <button class="shop-btn cat-battery" id="buy-battery">
+        <button class="shop-btn cat-battery" id="buy-battery" type="button">
           <div class="shop-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="2" y="7" width="18" height="10" rx="2" />
@@ -243,7 +230,7 @@
           <div class="shop-cost">₿ <span id="cost-battery">0.0220</span></div>
         </button>
 
-        <button class="shop-btn cat-btc" id="buy-miner">
+        <button class="shop-btn cat-btc" id="buy-miner" type="button">
           <div class="shop-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="4" width="18" height="6" rx="1" />
@@ -258,7 +245,7 @@
           <div class="shop-cost">₿ <span id="cost-miner">0.0340</span></div>
         </button>
 
-        <button class="shop-btn cat-repair" id="buy-repair">
+        <button class="shop-btn cat-repair" id="buy-repair" type="button">
           <div class="shop-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
@@ -278,33 +265,82 @@
           <span id="hud-zombies-remaining">Lv.1 R1/3: 16 Zombies</span>
           <span id="hud-prep-timer">Night in 16s</span>
         </div>
-        <button class="primary-action-btn" id="btn-next-wave">
+        <button class="primary-action-btn" id="btn-next-wave" type="button">
           LAUNCH 16-ZOMBIE WAVE (+₿0.0080)
         </button>
       </div>
     </aside>
 
-    <!-- BOTTOM CENTER BUNKER PERIMETER INTEGRITY BAR -->
-    <div id="bottom-center-hp" class="hud-panel">
-      <div class="hp-bar-header">
-        <span>PERIMETER INTEGRITY</span>
-        <strong id="hud-bunker-hp-pct">100%</strong>
-      </div>
-      <div class="hp-bar-track">
-        <div class="hp-bar-fill" id="hud-bunker-bar" style="width: 100%"></div>
-      </div>
-    </div>
-
-    <!-- BOTTOM LEFT TELEMETRY LOG & UTILITY CONTROLS -->
+    <!-- BOTTOM LEFT: AUTO-FADING TOAST FEED + 4-SLOT CIRCULAR TACTICAL HOTBAR -->
     <div id="bottom-left-hud">
-      <div class="cam-controls">
-        <button class="util-btn" id="btn-pause-quick" title="Pause / Resume Game (Esc)">PAUSE</button>
-        <button class="util-btn" id="btn-restart-quick" title="Instant Restart">RESTART</button>
-        <button class="util-btn" id="btn-cam-reset" title="Reset Camera Angle">RESET CAM</button>
-        <button class="util-btn" id="btn-audio-toggle" title="Toggle Synth SFX">SFX: ON</button>
-        <button class="util-btn" id="btn-toggle-shop" title="Collapse/Expand Dropship Terminal">HIDE SHOP</button>
+      <div id="toast-feed" aria-live="polite"></div>
+
+      <div class="hotbar-row">
+        <div id="ability-hotbar" role="toolbar" aria-label="Tactical Commander Abilities">
+          <button
+            class="ability-btn ability-napalm"
+            id="btn-ability-napalm"
+            type="button"
+            title="Napalm Strike [1] — Incendiary blast (₿0.010)"
+          >
+            <span class="ability-key">1</span>
+            <svg class="ability-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2c1 4 5 6 5 11a5 5 0 1 1-10 0c0-2.8 1.6-5.2 3.2-6.8.2 1.6 1 2.6 1.8 3.2C11.5 7 11.4 4.3 12 2z" />
+            </svg>
+            <span class="ability-cd-overlay hidden" id="cd-ability-napalm"></span>
+            <span class="ability-cost">₿0.010</span>
+          </button>
+
+          <button
+            class="ability-btn ability-emp"
+            id="btn-ability-emp"
+            type="button"
+            title="Tesla EMP [2] — Arc shockwave stun (10 kWh)"
+          >
+            <span class="ability-key">2</span>
+            <svg class="ability-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+            </svg>
+            <span class="ability-cd-overlay hidden" id="cd-ability-emp"></span>
+            <span class="ability-cost">10 kWh</span>
+          </button>
+
+          <button
+            class="ability-btn ability-overclock"
+            id="btn-ability-overclock"
+            type="button"
+            title="AI Overclock [3] — Turret hyper-fire surge (8 kWh)"
+          >
+            <span class="ability-key">3</span>
+            <svg class="ability-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9l2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9l2.12-2.12" />
+            </svg>
+            <span class="ability-cd-overlay hidden" id="cd-ability-overclock"></span>
+            <span class="ability-cost">8 kWh</span>
+          </button>
+
+          <button
+            class="ability-btn ability-weld"
+            id="btn-ability-weld"
+            type="button"
+            title="Wall Weld [4] — Emergency nano-shield repair (₿0.015)"
+          >
+            <span class="ability-key">4</span>
+            <svg class="ability-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="M12 8v8m-4-4h8" />
+            </svg>
+            <span class="ability-cd-overlay hidden" id="cd-ability-weld"></span>
+            <span class="ability-cost">₿0.015</span>
+          </button>
+        </div>
+
+        <div class="utility-pills">
+          <button class="util-btn" id="btn-cam-reset" type="button" title="Reset Camera Angle">RESET CAM</button>
+          <button class="util-btn" id="btn-audio-toggle" type="button" title="Toggle Synth SFX">SFX: ON</button>
+        </div>
       </div>
-      <div id="event-log" class="hud-panel"></div>
     </div>
 
     <!-- MOBILE-ONLY POWER & AI TACTICAL POPOVER -->

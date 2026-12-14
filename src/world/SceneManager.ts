@@ -45,13 +45,17 @@ export class SceneManager {
   private radarSweepMesh!: THREE.Mesh;
 
   // Smoothly damped orbit camera spherical coordinates
-  private camRadius = 43;
+  private camRadius = 38;
   private camTheta = Math.PI * 0.27;
-  private camPhi = Math.PI * 0.30;
-  private targetRadius = 43;
+  private camPhi = Math.PI * 0.31;
+  private targetRadius = 38;
   private targetTheta = Math.PI * 0.27;
-  private targetPhi = Math.PI * 0.30;
+  private targetPhi = Math.PI * 0.31;
   private shakeIntensity = 0;
+
+  private raycaster = new THREE.Raycaster();
+  private ndc = new THREE.Vector2();
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
   private isDragging = false;
   private prevMouse = { x: 0, y: 0 };
@@ -68,8 +72,8 @@ export class SceneManager {
     this.textures = new ProceduralTextures();
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x111f38);
-    this.scene.fog = new THREE.FogExp2(0x111f38, 0.0052);
+    this.scene.background = new THREE.Color(0x4f78a8);
+    this.scene.fog = new THREE.FogExp2(0x4f78a8, 0.0038);
 
     this.camera = new THREE.PerspectiveCamera(
       45,
@@ -109,15 +113,15 @@ export class SceneManager {
     this.composer.addPass(new OutputPass());
 
     // Multi-point Tactical Lighting
-    this.ambientLight = new THREE.HemisphereLight(0xcbe6ff, 0x162033, 0.95);
+    this.ambientLight = new THREE.HemisphereLight(0xe0f2fe, 0x6b5c49, 1.35);
     this.scene.add(this.ambientLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff1dc, 2.2);
+    this.sunLight = new THREE.DirectionalLight(0xffe9c4, 3.1);
     this.sunLight.position.set(34, 48, 28);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.bias = -0.0004;
-    const d = 54;
+    const d = 42;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -312,9 +316,23 @@ export class SceneManager {
 
   public resetCamera(): void {
     const isPortrait = window.innerHeight > window.innerWidth;
-    this.targetRadius = isPortrait ? 64 : 43;
+    this.targetRadius = isPortrait ? 56 : 38;
     this.targetTheta = Math.PI * 0.27;
-    this.targetPhi = isPortrait ? Math.PI * 0.27 : Math.PI * 0.30;
+    this.targetPhi = isPortrait ? Math.PI * 0.27 : Math.PI * 0.31;
+  }
+
+  public getCityEnv(): CityEnvironment {
+    return this.cityEnv;
+  }
+
+  public raycastGround(clientX: number, clientY: number): THREE.Vector3 | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const hit = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(this.groundPlane, hit);
   }
 
   public addCameraShake(amount: number): void {
@@ -388,53 +406,59 @@ export class SceneManager {
     // Rotate ground tactical radar sweep
     this.radarSweepMesh.rotation.z -= dt * 0.75;
 
-    // Interpolate sky, fog, moonlight & perimeter floodlights so night stays vivid & readable
-    const daySky = new THREE.Color(0x1a365d);
-    const nightSky = new THREE.Color(0x101d35);
-    const currentSky = nightSky.clone().lerp(daySky, sunFactor);
+    // Normalized 0 (night/assault sunFactor=0.12) -> 1 (day/prep sunFactor=1.0)
+    const dayT = THREE.MathUtils.clamp((sunFactor - 0.12) / 0.88, 0, 1);
+
+    // Dramatic Day vs. Night Tonal Contrast
+    const daySky = new THREE.Color(0x4f78a8);
+    const nightSky = new THREE.Color(0x0c1526);
+    const currentSky = nightSky.clone().lerp(daySky, dayT);
 
     this.scene.background = currentSky;
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(currentSky);
+      this.scene.fog.density = 0.0058 + (0.0038 - 0.0058) * dayT;
     }
 
     const starMat = this.starField.material as THREE.PointsMaterial;
-    starMat.opacity = Math.max(0.08, (1 - sunFactor) * 0.85);
+    starMat.opacity = Math.max(0.04, (1 - dayT) * 0.88);
     this.starField.rotation.y += dt * 0.008;
 
-    // Warm sunlight during day -> Crisp bright silver-blue moonlight during night
-    const daySunColor = new THREE.Color(0xfff1dc);
-    const nightMoonColor = new THREE.Color(0x93c5fd);
-    this.sunLight.color.copy(nightMoonColor).lerp(daySunColor, sunFactor);
-    this.sunLight.intensity = 1.15 + sunFactor * 1.25;
+    // Warm golden late-afternoon sun during PREP -> Crisp cool-blue moonlight during ASSAULT
+    const daySunColor = new THREE.Color(0xffe9c4);
+    const nightMoonColor = new THREE.Color(0x7db3ff);
+    this.sunLight.color.copy(nightMoonColor).lerp(daySunColor, dayT);
+    this.sunLight.intensity = 0.95 + (3.1 - 0.95) * dayT;
 
-    const sunAngle = (1 - sunFactor) * Math.PI * 0.45;
+    const sunAngle = (1 - dayT) * Math.PI * 0.45;
     const sx = Math.cos(sunAngle) * 42;
-    const sy = Math.max(16, Math.sin((0.2 + sunFactor * 0.8) * Math.PI * 0.5) * 48);
+    const sy = Math.max(16, Math.sin((0.2 + dayT * 0.8) * Math.PI * 0.5) * 48);
     const sz = 28;
     this.sunLight.position.set(sx, sy, sz);
 
     this.sunOrb.position.set(sx * 2.5, sy * 2.0, sz * 2.5);
     (this.sunOrb.material as THREE.MeshBasicMaterial).color.setHex(
-      sunFactor > 0.45 ? 0xfde68a : 0xe0f2fe
+      dayT > 0.45 ? 0xfde68a : 0xdbeafe
     );
 
-    // Keep hemisphere ambient & rim light bright enough to clearly see zombies & terrain at night
-    this.ambientLight.intensity = 0.88 + sunFactor * 0.42;
-    this.rimLight.intensity = 1.05 - sunFactor * 0.35;
+    // Warm sky/ground hemisphere in day -> moody slate-blue night ambient
+    this.ambientLight.color.setHex(0x5b7db1).lerp(new THREE.Color(0xe0f2fe), dayT);
+    this.ambientLight.groundColor.setHex(0x161d2b).lerp(new THREE.Color(0x6b5c49), dayT);
+    this.ambientLight.intensity = 0.62 + (1.35 - 0.62) * dayT;
+    this.rimLight.intensity = 0.85 - dayT * 0.35;
 
-    this.bunkerSpotLight.intensity = isBlackout ? 0.6 : 2.6 - sunFactor * 0.8;
+    this.bunkerSpotLight.intensity = isBlackout ? 0.6 : 2.6 - dayT * 0.9;
     this.bunkerSpotLight.color.setHex(isBlackout ? 0xef4444 : 0x38bdf8);
 
     // Ramp up the 4 perimeter kill-zone floodlights + city streetlamps as night falls
-    const floodIntensity = isBlackout ? 0.6 : (1 - sunFactor) * 3.0 + 0.5;
+    const floodIntensity = isBlackout ? 0.55 : (1 - dayT) * 3.1 + 0.35;
     for (const fl of this.perimeterFloodLights) {
       fl.intensity = floodIntensity;
       fl.color.setHex(isBlackout ? 0xfca5a5 : 0xffe4a3);
     }
 
-    // Update city streetlamps, volumetric light cones, asphalt pools & vehicle hazards
-    this.cityEnv.update(sunFactor, isBlackout);
+    // Update city streetlamps, volumetric shader cones, searchlights, fires & fuel barrels
+    this.cityEnv.update(sunFactor, isBlackout, dt);
 
     // Update particles
     for (let i = this.particles.length - 1; i >= 0; i--) {

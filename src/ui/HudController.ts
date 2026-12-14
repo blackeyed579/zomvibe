@@ -11,6 +11,15 @@ import { SceneManager } from '../world/SceneManager';
 import { SoundFX } from '../audio/SoundFX';
 import { AuthService, UserProfile } from '../services/AuthService';
 
+export interface AbilityHandlers {
+  napalm: () => void;
+  emp: () => void;
+  overclock: () => void;
+  weld: () => void;
+}
+
+type AbilityKey = keyof AbilityHandlers;
+
 export class HudController {
   private state: GameState;
   private droneSystem: DroneSystem;
@@ -19,8 +28,12 @@ export class HudController {
   private sfx: SoundFX;
   private auth: AuthService;
 
-  private lastLogVersion = -1;
+  private lastLogVersion = 0;
+  private lastComboCount = 0;
+  private lastPhase: GameState['phase'] = 'prep';
+  private manualShopOverrideInCombat = false;
   private authMode: 'login' | 'register' = 'login';
+  private abilityHandlers: AbilityHandlers | null = null;
 
   constructor(
     state: GameState,
@@ -46,12 +59,67 @@ export class HudController {
     void this.initAuthUI();
   }
 
+  /** Register active tactical ability callbacks from main game loop */
+  public setAbilityHandlers(handlers: {
+    napalm: () => void;
+    emp: () => void;
+    overclock: () => void;
+    weld: () => void;
+  }): void {
+    this.abilityHandlers = handlers;
+  }
+
   private el<T extends HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
   }
 
+  private isShopMobileViewport(): boolean {
+    return window.innerWidth <= 820;
+  }
+
+  private toggleShop(forceOpen?: boolean): void {
+    const shopEl = this.el('drone-shop');
+    if (this.isShopMobileViewport()) {
+      const mobShopBtn = this.el('mob-btn-shop');
+      const mobGridPopover = this.el('mobile-grid-popover');
+      const mobGridBtn = this.el('mob-btn-grid');
+      const willOpen =
+        typeof forceOpen === 'boolean' ? forceOpen : !shopEl.classList.contains('mobile-open');
+      mobGridPopover.classList.add('hidden');
+      mobGridBtn.classList.remove('active');
+      shopEl.classList.toggle('mobile-open', willOpen);
+      mobShopBtn.classList.toggle('active', willOpen);
+      return;
+    }
+
+    const willOpen =
+      typeof forceOpen === 'boolean' ? forceOpen : shopEl.classList.contains('collapsed');
+    shopEl.classList.toggle('collapsed', !willOpen);
+    if (this.state.phase === 'combat') {
+      this.manualShopOverrideInCombat = willOpen;
+    }
+    this.el('btn-toggle-shop').classList.toggle('open', willOpen);
+  }
+
+  private triggerAbility(key: AbilityKey): void {
+    const s = this.state;
+    if (s.isPaused || s.phase === 'gameover') return;
+
+    const canExecute =
+      (key === 'napalm' && s.napalmCooldown <= 0.05 && s.btcBalance >= 0.010) ||
+      (key === 'emp' && s.empCooldown <= 0.05 && s.batteryKwh >= 10 && !s.isBlackout) ||
+      (key === 'overclock' &&
+        s.overclockCooldown <= 0.05 &&
+        s.batteryKwh >= 8 &&
+        !s.isBlackout) ||
+      (key === 'weld' && s.weldCooldown <= 0.05 && s.btcBalance >= 0.015);
+
+    if (!canExecute) return;
+    this.abilityHandlers?.[key]();
+  }
+
   private bindEvents(): void {
-    // ASIC Miner Power Throttle Sliders (Desktop + Mobile synced)
+    // ASIC Miner Power Throttle Sliders (Drawer + Mobile Popover synced)
     const syncThrottle = (pct: number) => {
       this.state.minerThrottle = pct / 100;
       this.el<HTMLInputElement>('miner-throttle').value = String(pct);
@@ -68,7 +136,7 @@ export class HudController {
       syncThrottle(Number((e.target as HTMLInputElement).value));
     });
 
-    // AI Firing Doctrine Buttons (Desktop + Mobile synced)
+    // AI Firing Doctrine Buttons (Drawer + Mobile Popover synced)
     const docBtns = document.querySelectorAll<HTMLButtonElement>('.doc-btn');
     docBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -82,7 +150,7 @@ export class HudController {
       });
     });
 
-    // Difficulty Mode Buttons (Normal / Hard / Ultra Hard — Desktop + Mobile synced)
+    // Difficulty Mode Buttons (Top Bar + Mobile Popover synced)
     const diffBtns = document.querySelectorAll<HTMLButtonElement>('.diff-btn');
     diffBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -106,6 +174,14 @@ export class HudController {
     this.el('buy-miner').addEventListener('click', () => this.orderDrop('miner'));
     this.el('buy-repair').addEventListener('click', () => this.orderDrop('repair'));
 
+    // Tactical Ability Hotbar Buttons
+    this.el('btn-ability-napalm').addEventListener('click', () => this.triggerAbility('napalm'));
+    this.el('btn-ability-emp').addEventListener('click', () => this.triggerAbility('emp'));
+    this.el('btn-ability-overclock').addEventListener('click', () =>
+      this.triggerAbility('overclock')
+    );
+    this.el('btn-ability-weld').addEventListener('click', () => this.triggerAbility('weld'));
+
     // Launch Wave Early Button
     this.el('btn-next-wave').addEventListener('click', () => {
       if (this.state.phase === 'prep' && !this.state.isPaused) {
@@ -120,19 +196,33 @@ export class HudController {
 
     // Pause / Command Menu Controls
     this.el('btn-open-menu').addEventListener('click', () => this.togglePauseMenu());
-    this.el('btn-pause-quick').addEventListener('click', () => this.togglePauseMenu());
     this.el('btn-menu-resume').addEventListener('click', () => this.setPaused(false));
 
-    // Keyboard shortcut Esc or P to toggle Pause & High Score Menu (ignore when typing in inputs)
+    // Keyboard Shortcuts: Esc/P (Pause), B (Shop), 1-4 (Tactical Abilities)
     window.addEventListener('keydown', (e) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
       if (!this.el('auth-overlay').classList.contains('hidden')) return;
+
       if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
         if (this.state.phase !== 'gameover') {
           this.togglePauseMenu();
         }
+        return;
       }
+
+      if (e.key === 'b' || e.key === 'B') {
+        if (this.state.phase !== 'gameover' && !this.state.isPaused) {
+          this.toggleShop();
+        }
+        return;
+      }
+
+      if (e.key === '1') this.triggerAbility('napalm');
+      else if (e.key === '2') this.triggerAbility('emp');
+      else if (e.key === '3') this.triggerAbility('overclock');
+      else if (e.key === '4') this.triggerAbility('weld');
     });
 
     // Switch Account / Logout button inside Pause Menu
@@ -146,7 +236,6 @@ export class HudController {
     });
 
     // Restart Buttons
-    this.el('btn-restart-quick').addEventListener('click', () => this.restartGame());
     this.el('btn-menu-restart').addEventListener('click', () => this.restartGame());
     this.el('btn-restart').addEventListener('click', () => this.restartGame());
 
@@ -166,14 +255,11 @@ export class HudController {
     audioBtn.addEventListener('click', toggleAudio);
     mobAudioBtn.addEventListener('click', toggleAudio);
 
-    const toggleShopBtn = this.el('btn-toggle-shop');
-    const shopEl = this.el('drone-shop');
-    toggleShopBtn.addEventListener('click', () => {
-      const collapsed = shopEl.classList.toggle('collapsed');
-      toggleShopBtn.textContent = collapsed ? 'SHOW SHOP' : 'HIDE SHOP';
-    });
+    // Top Bar SHOP [B] Toggle
+    this.el('btn-toggle-shop').addEventListener('click', () => this.toggleShop());
 
     // Mobile Bottom Dock & Popover Controls
+    const shopEl = this.el('drone-shop');
     const mobShopBtn = this.el('mob-btn-shop');
     const mobGridBtn = this.el('mob-btn-grid');
     const mobGridPopover = this.el('mobile-grid-popover');
@@ -194,7 +280,13 @@ export class HudController {
       }
     });
 
-    this.el('btn-close-shop-mobile').addEventListener('click', closeMobileDrawers);
+    this.el('btn-close-shop-mobile').addEventListener('click', () => {
+      if (this.isShopMobileViewport()) {
+        closeMobileDrawers();
+      } else {
+        this.toggleShop(false);
+      }
+    });
 
     mobGridBtn.addEventListener('click', () => {
       const willOpen = mobGridPopover.classList.contains('hidden');
@@ -336,18 +428,15 @@ export class HudController {
     this.state.saveHighScores();
 
     const modal = this.el('pause-menu-modal');
-    const quickBtn = this.el('btn-pause-quick');
     const topBtn = this.el('btn-open-menu');
 
     if (paused) {
       this.renderPauseMenuContent();
       modal.classList.remove('hidden');
-      quickBtn.textContent = 'RESUME';
-      topBtn.textContent = 'RESUME';
+      topBtn.textContent = '▶ RESUME';
     } else {
       modal.classList.add('hidden');
-      quickBtn.textContent = 'PAUSE';
-      topBtn.textContent = 'MENU';
+      topBtn.textContent = '⏸ MENU';
     }
   }
 
@@ -355,14 +444,27 @@ export class HudController {
     this.state.saveHighScores();
     this.zombieSystem.clearAll();
     this.state.reset();
+    this.lastPhase = 'prep';
+    this.manualShopOverrideInCombat = false;
+    this.lastComboCount = 0;
+
+    this.el('drone-shop').classList.remove('collapsed');
+    this.el('btn-toggle-shop').classList.add('open');
     this.el('modal-overlay').classList.add('hidden');
     this.el('pause-menu-modal').classList.add('hidden');
-    this.el('btn-pause-quick').textContent = 'PAUSE';
-    this.el('btn-open-menu').textContent = 'MENU';
+    this.el('btn-open-menu').textContent = '⏸ MENU';
+    this.el('hud-combo-badge').classList.add('hidden');
+    this.el('toast-feed').innerHTML = '';
 
-    const slider = this.el<HTMLInputElement>('miner-throttle');
-    slider.value = '100';
+    this.el<HTMLInputElement>('miner-throttle').value = '100';
     this.el('miner-throttle-val').textContent = '100%';
+    this.el<HTMLInputElement>('mob-miner-throttle').value = '100';
+    this.el('mob-miner-throttle-val').textContent = '100%';
+    this.el('mob-grid-sub').textContent = '100% ASIC';
+
+    document.querySelectorAll<HTMLButtonElement>('.doc-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.doctrine === 'balanced');
+    });
   }
 
   private renderPauseMenuContent(): void {
@@ -564,75 +666,81 @@ export class HudController {
     }
   }
 
+  private pushToast(text: string, category: string): void {
+    const feed = this.el('toast-feed');
+    const toast = document.createElement('div');
+    toast.className = `toast-pill ${category}`;
+    toast.textContent = text;
+    feed.appendChild(toast);
+
+    while (feed.children.length > 3) {
+      feed.firstElementChild?.remove();
+    }
+
+    window.setTimeout(() => {
+      toast.classList.add('fading');
+    }, 3600);
+    window.setTimeout(() => {
+      toast.remove();
+    }, 4000);
+  }
+
+  private updateAbilityButton(
+    btnId: string,
+    cdId: string,
+    cooldown: number,
+    canAfford: boolean,
+    activeTimer = 0
+  ): void {
+    const s = this.state;
+    const btn = this.el<HTMLButtonElement>(btnId);
+    const cdEl = this.el(cdId);
+    const onCd = cooldown > 0.05;
+
+    btn.disabled = s.isPaused || s.phase === 'gameover' || onCd || !canAfford;
+    btn.classList.toggle('insufficient', !onCd && !canAfford);
+    btn.classList.toggle('active-surge', activeTimer > 0.05);
+
+    if (onCd) {
+      cdEl.textContent = `${Math.ceil(cooldown)}s`;
+      cdEl.classList.remove('hidden');
+    } else if (activeTimer > 0.05) {
+      cdEl.textContent = `${Math.ceil(activeTimer)}s`;
+      cdEl.classList.remove('hidden');
+    } else {
+      cdEl.classList.add('hidden');
+    }
+  }
+
   public update(): void {
     const s = this.state;
     const currLvl = s.getCurrentLevel();
     const rInLvl = s.getRoundInLevel();
 
-    // Level & Round-in-Level Header
-    const waveBadge = this.el('hud-wave-badge');
-    if (s.phase === 'prep') {
-      waveBadge.textContent = `LV.${currLvl} • R${rInLvl}/3 • PREP`;
-      waveBadge.classList.remove('combat');
-      this.el('hud-time-icon').textContent = '☀️';
-      this.el('hud-time-label').textContent = `Solar ${(s.sunFactor * 100).toFixed(0)}% • Global R${s.round}`;
-    } else {
-      waveBadge.textContent = `LV.${currLvl} • R${rInLvl}/3 • ASSAULT`;
-      waveBadge.classList.add('combat');
-      this.el('hud-time-icon').textContent = '🌙';
-      this.el('hud-time-label').textContent = `Night (${(s.sunFactor * 100).toFixed(0)}% Solar) • R${s.round}`;
+    // Auto-collapse Dropship Drawer on Night Assault; auto-open on Day Prep
+    const shopEl = this.el('drone-shop');
+    if (s.phase !== this.lastPhase) {
+      if (this.lastPhase === 'prep' && s.phase === 'combat') {
+        if (!this.manualShopOverrideInCombat) {
+          shopEl.classList.add('collapsed');
+        }
+      } else if (s.phase === 'prep') {
+        this.manualShopOverrideInCombat = false;
+        shopEl.classList.remove('collapsed');
+      }
+      this.lastPhase = s.phase;
     }
+    const shopToggleBtn = this.el('btn-toggle-shop');
+    shopToggleBtn.classList.toggle('open', !shopEl.classList.contains('collapsed'));
 
-    // Round Pips (R1, R2, R3 within current Level)
-    const pipsBox = this.el('hud-round-pips');
-    pipsBox.innerHTML = [1, 2, 3]
-      .map((idx) => {
-        const cls = idx < rInLvl ? 'done' : idx === rInLvl ? 'active' : '';
-        return `<span class="pip ${cls}">R${idx}</span>`;
-      })
-      .join('');
-
-    // Live Score, Best High Score & Logged-in Username
+    // Top Bar Left: Wave Badge, Score, Wall HP
+    const waveBadge = this.el('hud-wave-badge');
+    waveBadge.textContent = `LV.${currLvl} • R${rInLvl}/3`;
+    waveBadge.classList.toggle('combat', s.phase === 'combat');
     this.el('hud-score').textContent = Math.floor(s.score).toLocaleString();
-    const modeBest = Math.max(Math.floor(s.score), s.highScores[s.difficulty].bestScore);
-    this.el('hud-best-score').textContent = modeBest.toLocaleString();
-    this.el('hud-username').textContent = s.isGuest ? 'Guest' : s.currentUsername;
 
-    // 1. ENERGY PILLAR
-    const netBadge = this.el('hud-net-kw');
-    const sign = s.netKw >= 0 ? '+' : '';
-    netBadge.textContent = `${sign}${s.netKw.toFixed(1)} kW NET`;
-    netBadge.classList.toggle('negative', s.netKw < 0);
-
-    this.el('hud-battery-kwh').textContent = s.batteryKwh.toFixed(1);
-    this.el('hud-battery-max').textContent = s.batteryMaxKwh.toFixed(0);
-    const pct = Math.max(0, Math.min(100, (s.batteryKwh / s.batteryMaxKwh) * 100));
-    const bar = this.el('hud-battery-bar');
-    bar.style.width = `${pct}%`;
-    bar.style.background =
-      pct < 20 ? '#ef4444' : pct < 45 ? '#f59e0b' : 'linear-gradient(90deg, #059669, #34d399)';
-
-    this.el('hud-solar-kw').textContent = `${s.currentSolarKw.toFixed(1)} kW`;
-    this.el('hud-solar-lvl').textContent = String(s.solarLevel);
-    this.el('hud-load-kw').textContent = `${s.currentLoadKw.toFixed(1)} kW`;
-
-    // 2. BITCOIN PILLAR
-    this.el('hud-hashrate').textContent = `${s.effectiveHashrateTHs} TH/s`;
-    this.el('hud-btc-balance').textContent = s.btcBalance.toFixed(4);
-    this.el('hud-miner-lvl').textContent = String(s.minerLevel);
-    const actualMinerKw = s.isBlackout ? 0 : s.minerMaxKw * s.minerThrottle;
-    this.el('hud-miner-kw').textContent = `${actualMinerKw.toFixed(1)} kW`;
-    this.el('hud-btc-rate').textContent = `+${s.btcPerSecond.toFixed(4)} ₿/s`;
-
-    // 3. AMMO & AI TOWERS PILLAR
-    this.el('hud-turret-count').textContent = `${s.turretCount} / ${s.maxTurrets} Towers`;
-    this.el('hud-ammo-count').textContent = String(s.ammo);
-    this.el('hud-turret-lvl').textContent = `Mk ${s.rifleTier}`;
-    this.el('hud-bunker-hp').textContent = `${Math.ceil(s.bunkerHp)} / ${s.bunkerMaxHp}`;
-
-    // Bottom-Center Perimeter Integrity Bar + Mobile Dock HP Strip
+    this.el('hud-bunker-hp').textContent = `${Math.ceil(s.bunkerHp)}/${s.bunkerMaxHp}`;
     const hpPct = Math.max(0, Math.min(100, (s.bunkerHp / s.bunkerMaxHp) * 100));
-    this.el('hud-bunker-hp-pct').textContent = `${Math.round(hpPct)}%`;
     const hpGrad =
       hpPct < 30
         ? 'linear-gradient(90deg, #b91c1c, #ef4444)'
@@ -645,6 +753,61 @@ export class HudController {
     const mobHpBar = this.el('mob-bunker-bar');
     mobHpBar.style.width = `${hpPct}%`;
     mobHpBar.style.background = hpGrad;
+
+    // Top Bar Center: Day / Night Pill
+    const phasePill = this.el('hud-phase-pill');
+    if (s.phase === 'prep') {
+      phasePill.classList.remove('night');
+      this.el('hud-time-icon').textContent = '☀️';
+      this.el('hud-time-label').textContent = `DAY • ${(s.sunFactor * 100).toFixed(0)}%`;
+    } else {
+      phasePill.classList.add('night');
+      this.el('hud-time-icon').textContent = '🌙';
+      this.el('hud-time-label').textContent = `NIGHT • ${s.zombiesRemainingInWave}`;
+    }
+
+    // Top Bar Right: 3 Compact Resource Pills
+    const netEl = this.el('hud-net-kw');
+    const sign = s.netKw >= 0 ? '+' : '';
+    netEl.textContent = `${sign}${s.netKw.toFixed(1)} kW`;
+    netEl.classList.toggle('positive', s.netKw >= 0);
+    netEl.classList.toggle('negative', s.netKw < 0);
+
+    this.el('hud-battery-kwh').textContent = s.batteryKwh.toFixed(1);
+    const pct = Math.max(0, Math.min(100, (s.batteryKwh / s.batteryMaxKwh) * 100));
+    const bar = this.el('hud-battery-bar');
+    bar.style.width = `${pct}%`;
+    bar.style.background =
+      pct < 20 ? '#ef4444' : pct < 45 ? '#f59e0b' : 'linear-gradient(90deg, #059669, #34d399)';
+
+    this.el('hud-btc-balance').textContent = s.btcBalance.toFixed(4);
+    this.el('hud-hashrate').textContent = `${s.effectiveHashrateTHs} TH/s`;
+
+    const actualMinerKw = s.isBlackout ? 0 : s.minerMaxKw * s.minerThrottle;
+    this.el('hud-miner-kw').textContent = `${actualMinerKw.toFixed(1)} kW`;
+
+    this.el('hud-ammo-count').textContent = String(s.ammo);
+    this.el('hud-turret-count').textContent = `${s.turretCount}/${s.maxTurrets}`;
+
+    // Kill Streak Combo Pill
+    const comboBadge = this.el('hud-combo-badge');
+    if (s.comboCount >= 3) {
+      const comboMult = 1 + Math.min(2.0, Math.floor(s.comboCount / 5) * 0.25);
+      const multStr =
+        comboMult === Math.floor(comboMult)
+          ? comboMult.toFixed(1)
+          : String(Number(comboMult.toFixed(2)));
+      comboBadge.textContent = `🔥 ${s.comboCount}x STREAK • ${multStr}x PTS`;
+      comboBadge.classList.remove('hidden');
+      if (s.comboCount !== this.lastComboCount) {
+        comboBadge.classList.remove('combo-pop');
+        void comboBadge.offsetWidth;
+        comboBadge.classList.add('combo-pop');
+      }
+    } else {
+      comboBadge.classList.add('hidden');
+    }
+    this.lastComboCount = s.comboCount;
 
     // Alert Banner
     const alertBanner = this.el('alert-banner');
@@ -663,18 +826,48 @@ export class HudController {
       alertBanner.classList.add('hidden');
     }
 
+    // Active 4-Slot Tactical Ability Hotbar
+    this.updateAbilityButton(
+      'btn-ability-napalm',
+      'cd-ability-napalm',
+      s.napalmCooldown,
+      s.btcBalance >= 0.010
+    );
+    this.updateAbilityButton(
+      'btn-ability-emp',
+      'cd-ability-emp',
+      s.empCooldown,
+      s.batteryKwh >= 10 && !s.isBlackout
+    );
+    this.updateAbilityButton(
+      'btn-ability-overclock',
+      'cd-ability-overclock',
+      s.overclockCooldown,
+      s.batteryKwh >= 8 && !s.isBlackout,
+      s.overclockActiveTimer
+    );
+    this.updateAbilityButton(
+      'btn-ability-weld',
+      'cd-ability-weld',
+      s.weldCooldown,
+      s.btcBalance >= 0.015
+    );
+
     // Drone Status Pill
     const droneStat = this.droneSystem.getStatusText();
     const dronePill = this.el('hud-drone-status');
     dronePill.textContent = droneStat.text;
     dronePill.classList.toggle('busy', droneStat.busy);
 
-    // Shop Costs & Affordability
+    // Shop Costs, Affordability & SHOP [B] Pulse
+    let canAffordAnyUpgrade = false;
     const updateBtn = (btnId: string, costId: string, item: DropItemType, extraDis = false) => {
       const cost = s.getCost(item);
       this.el(costId).textContent = cost.toFixed(4);
       const btn = this.el<HTMLButtonElement>(btnId);
-      btn.disabled = s.btcBalance < cost || extraDis || s.isPaused;
+      const affordable = s.btcBalance >= cost && !extraDis;
+      if (affordable) canAffordAnyUpgrade = true;
+      btn.disabled = !affordable || s.isPaused;
     };
 
     updateBtn('buy-ammo', 'cost-ammo', 'ammo');
@@ -693,7 +886,12 @@ export class HudController {
     updateBtn('buy-miner', 'cost-miner', 'miner');
     updateBtn('buy-repair', 'cost-repair', 'repair', s.bunkerHp >= s.bunkerMaxHp);
 
-    // Wave Footer (Desktop + Mobile Dock synced)
+    shopToggleBtn.classList.toggle(
+      'can-afford',
+      canAffordAnyUpgrade && !s.isPaused && s.phase !== 'gameover'
+    );
+
+    // Wave Footer (Drawer + Mobile Dock synced)
     const nextWaveBtn = this.el<HTMLButtonElement>('btn-next-wave');
     const mobWaveBtn = this.el<HTMLButtonElement>('mob-btn-wave');
     if (s.phase === 'prep') {
@@ -717,14 +915,12 @@ export class HudController {
 
     this.el('mob-shop-sub').textContent = droneStat.busy ? 'INBOUND' : `₿${s.btcBalance.toFixed(3)}`;
 
-    // Event Log
-    const latestId = s.logs.length > 0 ? s.logs[s.logs.length - 1].id : 0;
-    if (latestId !== this.lastLogVersion) {
-      this.lastLogVersion = latestId;
-      const logBox = this.el('event-log');
-      logBox.innerHTML = s.logs
-        .map((l) => `<div class="log-entry ${l.category}">• ${l.text}</div>`)
-        .join('');
+    // Floating Auto-Fading Toast Feed
+    for (const log of s.logs) {
+      if (log.id > this.lastLogVersion) {
+        this.pushToast(log.text, log.category);
+        this.lastLogVersion = log.id;
+      }
     }
 
     // Game Over Modal

@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { GameState } from './state/GameState';
 import { SoundFX } from './audio/SoundFX';
 import { SceneManager } from './world/SceneManager';
@@ -5,11 +6,13 @@ import { BaseCompound } from './world/BaseCompound';
 import { ZombieSystem } from './world/ZombieSystem';
 import { TurretSystem } from './world/TurretSystem';
 import { DroneSystem } from './world/DroneSystem';
+import { CombatFX } from './world/CombatFX';
 import { HudController } from './ui/HudController';
 import { AuthService } from './services/AuthService';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
-console.info('ZomVibe.com v1.0.1 initialized');
+const fxOverlay = document.getElementById('floating-fx-layer');
+console.info('ZomVibe.com v2.0 Gauntlet initialized');
 
 const state = new GameState();
 const sfx = new SoundFX();
@@ -19,9 +22,154 @@ const baseCompound = new BaseCompound(sceneManager.scene, sceneManager.textures)
 const zombieSystem = new ZombieSystem(sceneManager, sfx);
 const turretSystem = new TurretSystem(sceneManager, zombieSystem, sfx);
 const droneSystem = new DroneSystem(sceneManager, baseCompound.padPosition, sfx);
+const combatFX = new CombatFX(sceneManager.scene, sceneManager.camera, fxOverlay);
+
+turretSystem.setCombatFX(combatFX);
+zombieSystem.setCombatFX(combatFX);
+
 const hud = new HudController(state, droneSystem, zombieSystem, sceneManager, sfx, auth);
 
+function findBestClusterTarget(): THREE.Vector3 {
+  if (state.focusPingPos) {
+    return new THREE.Vector3(state.focusPingPos.x, 0, state.focusPingPos.z);
+  }
+  const zombies = zombieSystem.zombies;
+  if (zombies.length === 0) {
+    return new THREE.Vector3(0, 0, 20);
+  }
+
+  let bestPos = zombies[0].group.position.clone();
+  let bestScore = -1;
+  for (const candidate of zombies) {
+    let nearby = 0;
+    for (const other of zombies) {
+      if (candidate.group.position.distanceToSquared(other.group.position) <= 49) {
+        nearby++;
+      }
+    }
+    const distBonus = Math.max(0, 32 - candidate.group.position.length()) * 0.12;
+    const score = nearby + distBonus;
+    if (score > bestScore) {
+      bestScore = score;
+      bestPos = candidate.group.position.clone();
+    }
+  }
+  bestPos.y = 0;
+  return bestPos;
+}
+
+hud.setAbilityHandlers({
+  napalm: () => {
+    if (state.napalmCooldown > 0 || state.btcBalance < 0.01) return;
+    state.btcBalance -= 0.01;
+    state.napalmCooldown = 12;
+    const target = findBestClusterTarget();
+    const hits = zombieSystem.applyAoEExplosion(target, 7.4, 190, 6.5, state);
+    sfx.playExplosion();
+    combatFX.spawnFloatingText(
+      target.clone().add(new THREE.Vector3(0, 2.2, 0)),
+      hits > 0 ? `🔥 NAPALM (${hits} HIT)` : '🔥 NAPALM STRIKE!',
+      '#fb923c',
+      true
+    );
+    state.addLog(`🔥 Napalm Strike dropped (${hits} hostiles burned)!`, 'warn');
+  },
+
+  emp: () => {
+    if (state.empCooldown > 0 || state.batteryKwh < 10 || state.isBlackout) return;
+    state.batteryKwh = Math.max(0, state.batteryKwh - 10);
+    state.empCooldown = 11;
+    const hits = zombieSystem.applyEmpPulse(29, 4.2, 70, state);
+    sceneManager.spawnShockwave(new THREE.Vector3(0, 0.25, 0), 0x38bdf8, 22);
+    sfx.playEmpPulse();
+    combatFX.spawnFloatingText(
+      new THREE.Vector3(0, 4.6, 0),
+      hits > 0 ? `⚡ TESLA EMP (${hits} STUN)` : '⚡ TESLA EMP!',
+      '#38bdf8',
+      true
+    );
+    state.addLog(`⚡ Tesla EMP Pulse stunned ${hits} hostiles (-10 kWh)!`, 'energy');
+  },
+
+  overclock: () => {
+    if (state.overclockCooldown > 0 || state.batteryKwh < 8 || state.isBlackout) return;
+    state.batteryKwh = Math.max(0, state.batteryKwh - 8);
+    state.overclockCooldown = 14;
+    state.overclockActiveTimer = 7.0;
+    sfx.playOverclock();
+    combatFX.spawnFloatingText(
+      new THREE.Vector3(0, 4.6, 0),
+      '⚡ AI OVERCLOCK (7s)!',
+      '#fbbf24',
+      true
+    );
+    state.addLog('⚡ AI Turret Overclock engaged for 7s (2× ROF, +25% DMG)!', 'btc');
+  },
+
+  weld: () => {
+    if (state.weldCooldown > 0 || state.btcBalance < 0.015) return;
+    state.btcBalance -= 0.015;
+    state.weldCooldown = 15;
+    state.bunkerHp = Math.min(state.bunkerMaxHp, state.bunkerHp + 260);
+    baseCompound.triggerShieldPulse();
+    sfx.playWallWeld();
+    combatFX.spawnFloatingText(
+      new THREE.Vector3(0, 4.4, 0),
+      '🛡️ +260 WALL WELD',
+      '#34d399',
+      true
+    );
+    state.addLog('🛠️ Emergency Wall Weld restored +260 Perimeter HP!', 'energy');
+  },
+});
+
+// Interactive 3D Battlefield Clicking (Detonate Explosive Fuel Barrels or Focus-Fire Ping)
+let downClient = { x: 0, y: 0 };
+canvas.addEventListener('pointerdown', (e) => {
+  downClient = { x: e.clientX, y: e.clientY };
+});
+
+canvas.addEventListener('pointerup', (e) => {
+  if (state.isPaused || state.phase === 'gameover') return;
+  const dragDist = Math.hypot(e.clientX - downClient.x, e.clientY - downClient.y);
+  if (dragDist > 7) return; // Ignore camera orbit drags
+
+  const hit = sceneManager.raycastGround(e.clientX, e.clientY);
+  if (!hit) return;
+
+  // 1. Check if player clicked an explosive red/yellow fuel barrel along the avenues
+  const barrelHit = sceneManager.getCityEnv().detonateBarrelAt(hit, 3.0);
+  if (barrelHit) {
+    const hits = zombieSystem.applyAoEExplosion(barrelHit.pos, 7.8, 230, 5.5, state);
+    sfx.playExplosion();
+    combatFX.spawnFloatingText(
+      barrelHit.pos.clone().add(new THREE.Vector3(0, 2.0, 0)),
+      `💥 FUEL BLAST! (${hits})`,
+      '#fbbf24',
+      true
+    );
+    state.addLog(`💥 Fuel barrel detonated (${hits} hostiles caught in blast)!`, 'warn');
+    return;
+  }
+
+  // 2. Otherwise set AI Turret Focus-Fire Target Ping during combat
+  if (state.phase === 'combat') {
+    state.focusPingPos = { x: hit.x, z: hit.z };
+    state.focusPingTimer = 8.0;
+    combatFX.setFocusPing(hit.x, hit.z);
+    sfx.playPing();
+    combatFX.spawnFloatingText(
+      hit.clone().add(new THREE.Vector3(0, 1.4, 0)),
+      '🎯 FOCUS FIRE',
+      '#f87171',
+      false
+    );
+  }
+});
+
 let lastTime = performance.now();
+let prevPhase: GameState['phase'] = state.phase;
+let prevCombo = 0;
 
 function animate(now: number): void {
   requestAnimationFrame(animate);
@@ -39,16 +187,40 @@ function animate(now: number): void {
     }
   }
 
+  // Respawn explosive fuel barrels & clear old focus ping when transitioning into a new wave
+  if (prevPhase !== state.phase) {
+    if (state.phase === 'combat') {
+      sceneManager.getCityEnv().respawnBarrels();
+    } else if (state.phase === 'prep') {
+      state.focusPingPos = null;
+      state.focusPingTimer = 0;
+      combatFX.clearFocusPing();
+    }
+    prevPhase = state.phase;
+  }
+
+  // Clear Focus-Fire Ring when timer expires
+  if (!state.focusPingPos) {
+    combatFX.clearFocusPing();
+  }
+
   // Update AI turrets & get active firing count for power grid draw
   const firingCount = state.isPaused ? 0 : turretSystem.update(dt, state);
 
-  // Update solar/battery/bitcoin economy
+  // Update solar/battery/bitcoin economy & ability cooldowns
   state.updateEconomy(dt, firingCount);
 
-  // Update zombies, dropship drones, and 3D compound meshes
+  // Combo streak chime every 5 kills
+  if (state.comboCount > prevCombo && state.comboCount >= 5 && state.comboCount % 5 === 0) {
+    sfx.playComboChime(state.comboCount);
+  }
+  prevCombo = state.comboCount;
+
+  // Update zombies, dropship drones, 3D compound meshes, VFX & lighting
   zombieSystem.update(dt, state);
   if (!state.isPaused) {
     droneSystem.update(dt);
+    combatFX.update(dt, state.sunFactor);
   }
   baseCompound.update(dt, state);
   sceneManager.update(dt, state.sunFactor, state.isBlackout);
