@@ -186,18 +186,13 @@ export class CityEnvironment {
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, w, h);
 
-    // Weathering, grime, soot & blast scorch marks
-    for (let i = 0; i < 65; i++) {
+    // Fast weathering, grime, soot & blast scorch circles (zero heavy radial gradients)
+    for (let i = 0; i < 14; i++) {
       const x = Math.random() * w;
       const y = Math.random() * h;
-      const r = Math.random() * 26 + 8;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(
-        0,
-        Math.random() > 0.45 ? 'rgba(10, 12, 16, 0.55)' : 'rgba(72, 78, 88, 0.26)'
-      );
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
+      const r = Math.random() * 24 + 8;
+      ctx.fillStyle =
+        i % 2 === 0 ? 'rgba(10, 12, 16, 0.24)' : 'rgba(72, 78, 88, 0.14)';
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -424,17 +419,15 @@ export class CityEnvironment {
     ctx.fillRect(102, 50, 14, 5);
     ctx.fillRect(172, 50, 14, 5);
 
-    // Rust streaks & gritty scratches
-    for (let i = 0; i < 24; i++) {
+    // Fast rust patches & gritty scratches (zero radial gradients)
+    ctx.fillStyle = 'rgba(112, 52, 22, 0.28)';
+    for (let i = 0; i < 10; i++) {
       const rx = (i * 37) % w;
       const ry = 76 + ((i * 19) % 42);
-      const rw = 8 + (i % 5) * 6;
-      const rh = 4 + (i % 3) * 6;
-      const rg = ctx.createRadialGradient(rx, ry, 1, rx, ry, rw);
-      rg.addColorStop(0, 'rgba(112, 52, 22, 0.48)');
-      rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = rg;
-      ctx.fillRect(rx - rw, ry - rh, rw * 2, rh * 2);
+      const rw = 8 + (i % 5) * 4;
+      ctx.beginPath();
+      ctx.arc(rx, ry, rw, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
@@ -691,6 +684,28 @@ export class CityEnvironment {
     return tex;
   }
 
+  private emitInstancedBatch(
+    parent: THREE.Group,
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    matrices: THREE.Matrix4[],
+    receiveShadow = false,
+    colors?: THREE.Color[]
+  ): void {
+    if (matrices.length === 0) return;
+    const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
+    inst.receiveShadow = receiveShadow;
+    for (let i = 0; i < matrices.length; i++) {
+      inst.setMatrixAt(i, matrices[i]);
+      if (colors?.[i]) {
+        inst.setColorAt(i, colors[i]);
+      }
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (colors && inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    parent.add(inst);
+  }
+
   private buildAvenuesAndCrosswalks(): void {
     // Realistic weathered PBR asphalt with stone-aggregate bump map & wet specular sheen
     const asphaltMat = new THREE.MeshStandardMaterial({
@@ -748,6 +763,65 @@ export class CityEnvironment {
       roughness: 0.55,
       metalness: 0.72,
     });
+    const potholeMat = new THREE.MeshStandardMaterial({ color: 0x0b0d11, roughness: 0.98 });
+    const debrisGeo = new THREE.DodecahedronGeometry(0.28, 0);
+    const dashGeo = new THREE.PlaneGeometry(0.2, 1.0);
+    const stripeGeo = new THREE.PlaneGeometry(0.58, 2.2);
+    const holeGeo = new THREE.CircleGeometry(1.0, 9);
+
+    // Instanced debris materials & geometries shared across all 4 avenues
+    const coneOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.55 });
+    const coneBandMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45 });
+    const rubberMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.92 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7a5432, roughness: 0.92 });
+    const woodDarkMat = new THREE.MeshStandardMaterial({ color: 0x5c3e24, roughness: 0.94 });
+    const crateOliveMat = new THREE.MeshStandardMaterial({ color: 0x4b593c, roughness: 0.84 });
+    const scrapMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.95,
+      side: THREE.DoubleSide,
+    });
+    const coneBodyGeo = new THREE.ConeGeometry(0.17, 0.54, 8);
+    const coneBandGeo = new THREE.CylinderGeometry(0.088, 0.125, 0.13, 8);
+    const coneBaseGeo = new THREE.BoxGeometry(0.36, 0.045, 0.36);
+    const plankGeo = new THREE.BoxGeometry(1.1, 0.038, 0.16);
+    const runnerGeo = new THREE.BoxGeometry(0.08, 0.075, 1.0);
+    const scrapGeo = new THREE.PlaneGeometry(0.32, 0.22);
+
+    // Batch collectors across all 4 avenues -> single InstancedMesh per geometry/material
+    const sandbagMatricesA: THREE.Matrix4[] = [];
+    const sandbagMatricesB: THREE.Matrix4[] = [];
+    const fencePostMatrices: THREE.Matrix4[] = [];
+    const fenceStrandMatrices: THREE.Matrix4[] = [];
+    const fenceCoilMatrices: THREE.Matrix4[] = [];
+    const dashMatrices: THREE.Matrix4[] = [];
+    const stripeMatrices: THREE.Matrix4[] = [];
+    const holeMatrices: THREE.Matrix4[] = [];
+    const debrisMatrices: THREE.Matrix4[] = [];
+    const coneBaseMatrices: THREE.Matrix4[] = [];
+    const coneBodyMatrices: THREE.Matrix4[] = [];
+    const coneBandMatrices: THREE.Matrix4[] = [];
+    const palletRunnerMatrices: THREE.Matrix4[] = [];
+    const palletPlankMatrices: THREE.Matrix4[] = [];
+    const scrapMatrices: THREE.Matrix4[] = [];
+    const scrapColors: THREE.Color[] = [];
+    const paperColorPalette = [
+      new THREE.Color(0xe2e8f0),
+      new THREE.Color(0xfef08a),
+      new THREE.Color(0xfca5a5),
+      new THREE.Color(0xa8a29e),
+    ];
+
+    const roadDummy = new THREE.Object3D();
+    const subDummy = new THREE.Object3D();
+    const itemDummy = new THREE.Object3D();
+    roadDummy.add(subDummy);
+    subDummy.add(itemDummy);
+
+    const recordSubItem = (target: THREE.Matrix4[]) => {
+      roadDummy.updateMatrixWorld(true);
+      target.push(itemDummy.matrixWorld.clone());
+    };
 
     const addSandbagBarricade = (
       parent: THREE.Group,
@@ -756,65 +830,65 @@ export class CityEnvironment {
       rotY: number,
       oilStained = false
     ) => {
-      const sbGroup = new THREE.Group();
-      sbGroup.position.set(x, 0, z);
-      sbGroup.rotation.y = rotY;
+      subDummy.position.set(x, 0, z);
+      subDummy.rotation.set(0, rotY, 0);
+      subDummy.scale.set(1, 1, 1);
+      itemDummy.rotation.set(0, 0, 0);
+      itemDummy.scale.set(1, 1, 1);
+
       for (let row = 0; row < 3; row++) {
         const cols = 4 - (row === 2 ? 1 : 0);
         for (let col = 0; col < cols; col++) {
           const useOil = oilStained ? (row === 0 || (row + col) % 2 === 1) : (row + col) % 2 === 0;
-          const bag = new THREE.Mesh(
-            sandbagGeo,
-            useOil ? this.sharedSandbagMatB! : this.sharedSandbagMatA!
-          );
-          bag.position.set(
+          itemDummy.position.set(
             (col - (cols - 1) / 2) * 0.62 + (row % 2) * 0.14,
             0.16 + row * 0.25,
             ((col + row) % 2 - 0.5) * 0.08
           );
-          bag.rotation.y = ((col % 3) - 1) * 0.08;
-          bag.receiveShadow = true;
-          sbGroup.add(bag);
+          itemDummy.rotation.y = ((col % 3) - 1) * 0.08;
+          recordSubItem(useOil ? sandbagMatricesB : sandbagMatricesA);
         }
       }
       if (oilStained) {
         const oilPool = new THREE.Mesh(oilPoolGeo, this.sharedOilPoolMat!);
-        oilPool.rotation.x = -Math.PI / 2;
-        oilPool.position.set(0, 0.039, 0.2);
-        sbGroup.add(oilPool);
+        oilPool.rotation.set(-Math.PI / 2, 0, 0);
+        oilPool.position.set(x + Math.sin(rotY) * 0.2, 0.039, z + Math.cos(rotY) * 0.2);
+        oilPool.rotation.z = rotY;
+        parent.add(oilPool);
       }
-      parent.add(sbGroup);
     };
 
-    const addBarbedWireFence = (parent: THREE.Group, x: number, z: number, rotY: number) => {
-      const fw = new THREE.Group();
-      fw.position.set(x, 0, z);
-      fw.rotation.y = rotY;
+    const addBarbedWireFence = (x: number, z: number, rotY: number) => {
+      subDummy.position.set(x, 0, z);
+      subDummy.rotation.set(0, rotY, 0);
+      subDummy.scale.set(1, 1, 1);
+      itemDummy.scale.set(1, 1, 1);
 
       for (const px of [-1.45, 0, 1.45]) {
-        const post = new THREE.Mesh(fencePostGeo, steelMat);
-        post.position.set(px, 0.66, 0);
-        post.rotation.z = px === 0 ? 0.04 : -0.05;
-        fw.add(post);
+        itemDummy.position.set(px, 0.66, 0);
+        itemDummy.rotation.set(0, 0, px === 0 ? 0.04 : -0.05);
+        recordSubItem(fencePostMatrices);
       }
+      itemDummy.rotation.set(0, 0, 0);
       for (const wy of [0.42, 0.82, 1.18]) {
-        const wire = new THREE.Mesh(wireStrandGeo, steelMat);
-        wire.position.set(0, wy, 0);
-        fw.add(wire);
+        itemDummy.position.set(0, wy, 0);
+        recordSubItem(fenceStrandMatrices);
       }
       for (let c = -3; c <= 3; c++) {
-        const coil = new THREE.Mesh(wireCoilGeo, steelMat);
-        coil.position.set(c * 0.42, 0.72, (c % 2) * 0.06);
-        coil.rotation.y = 0.55 + (c % 2) * 0.3;
-        coil.rotation.x = 0.22;
-        fw.add(coil);
+        itemDummy.position.set(c * 0.42, 0.72, (c % 2) * 0.06);
+        itemDummy.rotation.set(0.22, 0.55 + (c % 2) * 0.3, 0);
+        recordSubItem(fenceCoilMatrices);
       }
-      parent.add(fw);
     };
 
     for (let i = 0; i < 4; i++) {
       const roadGroup = new THREE.Group();
       roadGroup.rotation.y = (i * Math.PI) / 2;
+      roadDummy.position.set(0, 0, 0);
+      roadDummy.rotation.set(0, (i * Math.PI) / 2, 0);
+      subDummy.position.set(0, 0, 0);
+      subDummy.rotation.set(0, 0, 0);
+      subDummy.scale.set(1, 1, 1);
 
       // Wide 2-lane weathered asphalt street
       const road = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 80), asphaltMat);
@@ -831,46 +905,37 @@ export class CityEnvironment {
         roadGroup.add(sw);
       }
 
-      // Worn, faded & partially chipped yellow centerlines
+      // Worn, faded & partially chipped yellow centerlines (instanced)
       for (let d = 22; d < 88; d += 5.2) {
         if ((i + Math.floor(d)) % 7 === 0) continue; // worn-away / cratered gap in road paint
-        const dash = new THREE.Mesh(
-          new THREE.PlaneGeometry(0.2, 1.9 + ((d * 3) % 0.6)),
-          yellowLineMat
-        );
-        dash.rotation.x = -Math.PI / 2;
-        dash.position.set(0, 0.036, d);
-        dash.receiveShadow = true;
-        roadGroup.add(dash);
+        itemDummy.position.set(0, 0.036, d);
+        itemDummy.rotation.set(-Math.PI / 2, 0, 0);
+        itemDummy.scale.set(1, 1.9 + ((d * 3) % 0.6), 1);
+        recordSubItem(dashMatrices);
       }
 
-      // Worn cracked crosswalk zebra stripes
+      // Worn cracked crosswalk zebra stripes (instanced)
+      itemDummy.scale.set(1, 1, 1);
+      itemDummy.rotation.set(-Math.PI / 2, 0, 0);
       for (let s = -2.8; s <= 2.8; s += 1.12) {
-        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 2.2), crosswalkMat);
-        stripe.rotation.x = -Math.PI / 2;
-        stripe.position.set(s, 0.038, 18.2);
-        stripe.receiveShadow = true;
-        roadGroup.add(stripe);
+        itemDummy.position.set(s, 0.038, 18.2);
+        recordSubItem(stripeMatrices);
       }
 
-      // Physical 3D road craters / sunken potholes & scattered asphalt debris along each avenue
-      const potholeMat = new THREE.MeshStandardMaterial({ color: 0x0b0d11, roughness: 0.98 });
-      const debrisGeo = new THREE.DodecahedronGeometry(0.28, 0);
+      // Physical 3D road craters / sunken potholes & scattered asphalt debris (instanced)
       for (let p = 0; p < 4; p++) {
         const pz = 24 + p * 11.5 + (i % 2) * 2.5;
         const px = ((p + i) % 2 === 0 ? -1 : 1) * (1.1 + (p % 3) * 0.65);
-        const hole = new THREE.Mesh(new THREE.CircleGeometry(0.95 + (p % 2) * 0.45, 9), potholeMat);
-        hole.rotation.x = -Math.PI / 2;
-        hole.position.set(px, 0.034, pz);
-        roadGroup.add(hole);
+        itemDummy.position.set(px, 0.034, pz);
+        itemDummy.rotation.set(-Math.PI / 2, 0, 0);
+        itemDummy.scale.setScalar(0.95 + (p % 2) * 0.45);
+        recordSubItem(holeMatrices);
 
-        // Broken asphalt chunks next to the pothole
         for (let c = 0; c < 2; c++) {
-          const chunk = new THREE.Mesh(debrisGeo, sidewalkMat);
-          chunk.position.set(px + (c === 0 ? 0.85 : -0.75), 0.12, pz + (c === 0 ? 0.4 : -0.5));
-          chunk.scale.set(1.1, 0.45, 0.85);
-          chunk.rotation.set(0.3, p + c, 0.2);
-          roadGroup.add(chunk);
+          itemDummy.position.set(px + (c === 0 ? 0.85 : -0.75), 0.12, pz + (c === 0 ? 0.4 : -0.5));
+          itemDummy.scale.set(1.1, 0.45, 0.85);
+          itemDummy.rotation.set(0.3, p + c, 0.2);
+          recordSubItem(debrisMatrices);
         }
       }
 
@@ -889,77 +954,96 @@ export class CityEnvironment {
       addSandbagBarricade(roadGroup, 4.15, 18.0, -0.28, true);
       addSandbagBarricade(roadGroup, -3.25, 16.4, 0.46, true);
       addSandbagBarricade(roadGroup, 3.25, 16.4, -0.46, true);
-      addBarbedWireFence(roadGroup, -6.5, 16.9, 0.18);
-      addBarbedWireFence(roadGroup, 6.5, 16.9, -0.18);
-      addBarbedWireFence(roadGroup, -5.6, 23.4, -0.22);
-      addBarbedWireFence(roadGroup, 5.6, 23.4, 0.22);
+      addBarbedWireFence(-6.5, 16.9, 0.18);
+      addBarbedWireFence(6.5, 16.9, -0.18);
+      addBarbedWireFence(-5.6, 23.4, -0.22);
+      addBarbedWireFence(5.6, 23.4, 0.22);
 
-      // Gritty survival storytelling: scattered traffic cones, overturned wooden pallets, crates & parade debris
-      this.addAvenueSurvivalDebris(roadGroup, i);
+      // Traffic cones around crosswalk & barriers (instanced across all 4 avenues)
+      const recordTrafficCone = (x: number, z: number, tipped: boolean, yaw: number) => {
+        subDummy.position.set(x, tipped ? 0.17 : 0.03, z);
+        subDummy.rotation.set(0, yaw, tipped ? Math.PI * 0.44 : 0);
+        subDummy.scale.set(1, 1, 1);
+        itemDummy.rotation.set(0, 0, 0);
+        itemDummy.scale.set(1, 1, 1);
+
+        itemDummy.position.set(0, 0.022, 0);
+        recordSubItem(coneBaseMatrices);
+        itemDummy.position.set(0, 0.29, 0);
+        recordSubItem(coneBodyMatrices);
+        itemDummy.position.set(0, 0.34, 0);
+        recordSubItem(coneBandMatrices);
+      };
+      recordTrafficCone(-2.7, 19.8, false, 0.2);
+      recordTrafficCone(2.6, 20.3, true, 0.8 + i * 0.5);
+      recordTrafficCone(-1.8, 22.8, true, -0.6 + i * 0.3);
+      recordTrafficCone(3.4, 24.4, false, -0.4);
+      recordTrafficCone(-4.1, 26.2, false, 0.1);
+
+      // Wooden pallets along avenue edges (instanced across all 4 avenues)
+      const recordPallet = (x: number, y: number, z: number, rotX: number, rotY: number, rotZ: number) => {
+        subDummy.position.set(x, y, z);
+        subDummy.rotation.set(rotX, rotY, rotZ);
+        subDummy.scale.set(1, 1, 1);
+        itemDummy.rotation.set(0, 0, 0);
+        itemDummy.scale.set(1, 1, 1);
+        for (const rx of [-0.42, 0, 0.42]) {
+          itemDummy.position.set(rx, 0.038, 0);
+          recordSubItem(palletRunnerMatrices);
+        }
+        for (let s = -2; s <= 2; s++) {
+          itemDummy.position.set(0, 0.095, s * 0.21);
+          recordSubItem(palletPlankMatrices);
+        }
+      };
+      recordPallet(-3.6, 0.36, 20.5, 0.28, 0.45, 0.72);
+      recordPallet(4.2, 0.04, 25.4, 0, -0.35 + i * 0.2, 0.05);
+
+      subDummy.position.set(0, 0, 0);
+      subDummy.rotation.set(0, 0, 0);
+      subDummy.scale.set(1, 1, 1);
+      for (let s = 0; s < 10; s++) {
+        itemDummy.rotation.set(-Math.PI / 2, 0, (s * 1.1 + i) % Math.PI);
+        itemDummy.position.set(
+          Math.sin(s * 2.3 + i) * 3.1,
+          0.041 + (s % 3) * 0.002,
+          16.8 + (s % 5) * 2.1
+        );
+        itemDummy.scale.set(0.75 + (s % 3) * 0.25, 0.7 + ((s + 1) % 2) * 0.3, 1);
+        recordSubItem(scrapMatrices);
+        scrapColors.push(paperColorPalette[(s + i) % paperColorPalette.length]);
+      }
+
+      // Crates, newspapers, fallen banners, confetti & streamers
+      this.addAvenueSurvivalDebris(roadGroup, i, crateOliveMat, woodMat);
 
       this.root.add(roadGroup);
     }
+
+    // Emit unified InstancedMeshes across all 4 avenues
+    this.emitInstancedBatch(this.root, sandbagGeo, this.sharedSandbagMatA!, sandbagMatricesA, true);
+    this.emitInstancedBatch(this.root, sandbagGeo, this.sharedSandbagMatB!, sandbagMatricesB, true);
+    this.emitInstancedBatch(this.root, fencePostGeo, steelMat, fencePostMatrices);
+    this.emitInstancedBatch(this.root, wireStrandGeo, steelMat, fenceStrandMatrices);
+    this.emitInstancedBatch(this.root, wireCoilGeo, steelMat, fenceCoilMatrices);
+    this.emitInstancedBatch(this.root, dashGeo, yellowLineMat, dashMatrices, true);
+    this.emitInstancedBatch(this.root, stripeGeo, crosswalkMat, stripeMatrices, true);
+    this.emitInstancedBatch(this.root, holeGeo, potholeMat, holeMatrices);
+    this.emitInstancedBatch(this.root, debrisGeo, sidewalkMat, debrisMatrices);
+    this.emitInstancedBatch(this.root, coneBaseGeo, rubberMat, coneBaseMatrices);
+    this.emitInstancedBatch(this.root, coneBodyGeo, coneOrangeMat, coneBodyMatrices);
+    this.emitInstancedBatch(this.root, coneBandGeo, coneBandMat, coneBandMatrices);
+    this.emitInstancedBatch(this.root, runnerGeo, woodDarkMat, palletRunnerMatrices);
+    this.emitInstancedBatch(this.root, plankGeo, woodMat, palletPlankMatrices);
+    this.emitInstancedBatch(this.root, scrapGeo, scrapMat, scrapMatrices, false, scrapColors);
   }
 
-  private addAvenueSurvivalDebris(roadGroup: THREE.Group, avenueIdx: number): void {
-    const coneOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.55 });
-    const coneBandMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45 });
-    const rubberMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.92 });
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7a5432, roughness: 0.92 });
-    const woodDarkMat = new THREE.MeshStandardMaterial({ color: 0x5c3e24, roughness: 0.94 });
-    const crateOliveMat = new THREE.MeshStandardMaterial({ color: 0x4b593c, roughness: 0.84 });
-
-    const coneBodyGeo = new THREE.ConeGeometry(0.17, 0.54, 8);
-    const coneBandGeo = new THREE.CylinderGeometry(0.088, 0.125, 0.13, 8);
-    const coneBaseGeo = new THREE.BoxGeometry(0.36, 0.045, 0.36);
-
-    const addTrafficCone = (x: number, z: number, tipped: boolean, yaw: number) => {
-      const cGroup = new THREE.Group();
-      cGroup.position.set(x, tipped ? 0.17 : 0.03, z);
-      cGroup.rotation.y = yaw;
-      if (tipped) {
-        cGroup.rotation.z = Math.PI * 0.44;
-      }
-      const base = new THREE.Mesh(coneBaseGeo, rubberMat);
-      base.position.y = 0.022;
-      const body = new THREE.Mesh(coneBodyGeo, coneOrangeMat);
-      body.position.y = 0.29;
-      const band = new THREE.Mesh(coneBandGeo, coneBandMat);
-      band.position.y = 0.34;
-      cGroup.add(base, body, band);
-      roadGroup.add(cGroup);
-    };
-
-    // Traffic cones around crosswalk & barriers (mix of upright & knocked over)
-    addTrafficCone(-2.7, 19.8, false, 0.2);
-    addTrafficCone(2.6, 20.3, true, 0.8 + avenueIdx * 0.5);
-    addTrafficCone(-1.8, 22.8, true, -0.6 + avenueIdx * 0.3);
-    addTrafficCone(3.4, 24.4, false, -0.4);
-    addTrafficCone(-4.1, 26.2, false, 0.1);
-
-    // Overturned / leaning wooden pallets & supply crates along avenue edges
-    const plankGeo = new THREE.BoxGeometry(1.1, 0.038, 0.16);
-    const runnerGeo = new THREE.BoxGeometry(0.08, 0.075, 1.0);
-    const buildPallet = (x: number, y: number, z: number, rotX: number, rotY: number, rotZ: number) => {
-      const pGroup = new THREE.Group();
-      pGroup.position.set(x, y, z);
-      pGroup.rotation.set(rotX, rotY, rotZ);
-      for (const rx of [-0.42, 0, 0.42]) {
-        const r = new THREE.Mesh(runnerGeo, woodDarkMat);
-        r.position.set(rx, 0.038, 0);
-        pGroup.add(r);
-      }
-      for (let s = -2; s <= 2; s++) {
-        const p = new THREE.Mesh(plankGeo, woodMat);
-        p.position.set(0, 0.095, s * 0.21);
-        pGroup.add(p);
-      }
-      roadGroup.add(pGroup);
-    };
-
-    buildPallet(-3.6, 0.36, 20.5, 0.28, 0.45, 0.72); // Leaning/overturned against barrier
-    buildPallet(4.2, 0.04, 25.4, 0, -0.35 + avenueIdx * 0.2, 0.05); // Lying askew on sidewalk/curb
-
+  private addAvenueSurvivalDebris(
+    roadGroup: THREE.Group,
+    avenueIdx: number,
+    crateOliveMat: THREE.MeshStandardMaterial,
+    woodMat: THREE.MeshStandardMaterial
+  ): void {
     const crateGeo = new THREE.BoxGeometry(0.62, 0.52, 0.62);
     const crate1 = new THREE.Mesh(crateGeo, crateOliveMat);
     crate1.position.set(4.15, 0.38, 25.3);
@@ -970,27 +1054,6 @@ export class CityEnvironment {
     crate2.position.set(-4.35, 0.28, 23.8);
     crate2.rotation.y = -0.32;
     roadGroup.add(crate2);
-
-    // Parade / evacuation debris (scattered paper flyers, weathered newspapers, tattered banners & confetti/streamers)
-    const scrapGeo = new THREE.PlaneGeometry(0.32, 0.22);
-    const paperColors = [0xe2e8f0, 0xfef08a, 0xfca5a5, 0xa8a29e];
-    for (let s = 0; s < 10; s++) {
-      const sMat = new THREE.MeshStandardMaterial({
-        color: paperColors[(s + avenueIdx) % paperColors.length],
-        roughness: 0.95,
-        side: THREE.DoubleSide,
-      });
-      const scrap = new THREE.Mesh(scrapGeo, sMat);
-      scrap.rotation.x = -Math.PI / 2;
-      scrap.rotation.z = (s * 1.1 + avenueIdx) % Math.PI;
-      scrap.position.set(
-        Math.sin(s * 2.3 + avenueIdx) * 3.1,
-        0.041 + (s % 3) * 0.002,
-        16.8 + (s % 5) * 2.1
-      );
-      scrap.scale.set(0.75 + (s % 3) * 0.25, 0.7 + ((s + 1) % 2) * 0.3, 1);
-      roadGroup.add(scrap);
-    }
 
     // Folded/crumpled Newspaper debris along curbs & crosswalk edges
     if (!this.sharedNewspaperMat) {
@@ -1628,6 +1691,16 @@ export class CityEnvironment {
       metalness: 0.72,
     });
     const awningBracketGeo = new THREE.BoxGeometry(0.08, 0.08, 1.35);
+    const craterMat = new THREE.MeshStandardMaterial({ color: 0x0b0e13, roughness: 0.98 });
+
+    const rubbleMatrices: THREE.Matrix4[] = [];
+    const roofPostMatrices: THREE.Matrix4[] = [];
+    const roofCoilMatrices: THREE.Matrix4[] = [];
+    const bDummy = new THREE.Object3D();
+    const recordBuildingItem = (target: THREE.Matrix4[]) => {
+      bDummy.updateMatrix();
+      target.push(bDummy.matrix.clone());
+    };
 
     for (const cfg of buildingConfigs) {
       const bGroup = new THREE.Group();
@@ -1670,7 +1743,7 @@ export class CityEnvironment {
       // Collapsed wooden/steel roof rafters sticking out of a caved-in roof crater
       const crater = new THREE.Mesh(
         new THREE.BoxGeometry(cfg.w * 0.48, 0.18, cfg.d * 0.48),
-        new THREE.MeshStandardMaterial({ color: 0x0b0e13, roughness: 0.98 })
+        craterMat
       );
       crater.position.set(cfg.w * 0.1, cfg.h + 0.02, 0);
       bGroup.add(crater);
@@ -1683,19 +1756,17 @@ export class CityEnvironment {
         bGroup.add(beam);
       }
 
-      // Fallen concrete rubble chunks scattered around the damaged corner
+      // Fallen concrete rubble chunks scattered around the damaged corner (instanced)
       const frontZ = cfg.z < 0 ? cfg.d / 2 + 0.75 : -cfg.d / 2 - 0.75;
       for (let r = 0; r < 5; r++) {
-        const chunk = new THREE.Mesh(rubbleGeo, rubbleMat);
-        chunk.position.set(
-          (r - 2) * 1.6 + (r % 2) * 0.4,
+        bDummy.position.set(
+          cfg.x + (r - 2) * 1.6 + (r % 2) * 0.4,
           0.28,
-          frontZ + ((r % 3) - 1) * 0.55
+          cfg.z + frontZ + ((r % 3) - 1) * 0.55
         );
-        chunk.scale.set(0.7 + (r % 3) * 0.45, 0.45 + (r % 2) * 0.35, 0.75 + (r % 2) * 0.4);
-        chunk.rotation.set(r * 0.7, r * 1.1, r * 0.4);
-        chunk.receiveShadow = true;
-        bGroup.add(chunk);
+        bDummy.scale.set(0.7 + (r % 3) * 0.45, 0.45 + (r % 2) * 0.35, 0.75 + (r % 2) * 0.4);
+        bDummy.rotation.set(r * 0.7, r * 1.1, r * 0.4);
+        recordBuildingItem(rubbleMatrices);
       }
 
       // Slightly crooked/damaged Neon Rooftop Sign + Storefront Awning Canopy + Barbed-Wire Roof Trim
@@ -1755,12 +1826,12 @@ export class CityEnvironment {
         wireStrandGeo.rotateZ(Math.PI / 2);
 
         const postCount = 5;
+        bDummy.scale.set(1, 1, 1);
         for (let p = 0; p < postCount; p++) {
           const px = -wireSpan / 2 + (p / (postCount - 1)) * wireSpan;
-          const post = new THREE.Mesh(roofWirePostGeo, wireSteelMat);
-          post.position.set(px, cfg.h + 0.24, frontEdgeZ - frontDir * 0.14);
-          post.rotation.x = frontDir * 0.28;
-          bGroup.add(post);
+          bDummy.position.set(cfg.x + px, cfg.h + 0.24, cfg.z + frontEdgeZ - frontDir * 0.14);
+          bDummy.rotation.set(frontDir * 0.28, 0, 0);
+          recordBuildingItem(roofPostMatrices);
         }
         for (const wy of [cfg.h + 0.34, cfg.h + 0.46]) {
           const strand = new THREE.Mesh(wireStrandGeo, wireSteelMat);
@@ -1770,16 +1841,18 @@ export class CityEnvironment {
         const coilCount = Math.floor(wireSpan / 0.52);
         for (let c = 0; c < coilCount; c++) {
           const cx = -wireSpan / 2 + 0.26 + c * 0.52;
-          const coil = new THREE.Mesh(roofCoilGeo, wireSteelMat);
-          coil.position.set(cx, cfg.h + 0.38, frontEdgeZ - frontDir * 0.06);
-          coil.rotation.y = 0.45 + (c % 2) * 0.35;
-          coil.rotation.x = 0.2;
-          bGroup.add(coil);
+          bDummy.position.set(cfg.x + cx, cfg.h + 0.38, cfg.z + frontEdgeZ - frontDir * 0.06);
+          bDummy.rotation.set(0.2, 0.45 + (c % 2) * 0.35, 0);
+          recordBuildingItem(roofCoilMatrices);
         }
       }
 
       this.root.add(bGroup);
     }
+
+    this.emitInstancedBatch(this.root, rubbleGeo, rubbleMat, rubbleMatrices, true);
+    this.emitInstancedBatch(this.root, roofWirePostGeo, wireSteelMat, roofPostMatrices);
+    this.emitInstancedBatch(this.root, roofCoilGeo, wireSteelMat, roofCoilMatrices);
   }
 
   private buildUrbanPropsAndVehicles(): void {

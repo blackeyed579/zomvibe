@@ -24,49 +24,61 @@ export class SoundFX {
   private lastExplosionMs = 0;
   private lastComboMs = 0;
 
+  public unlock(): void {
+    try {
+      this.ensureContext();
+    } catch {
+      // Ignore Safari/WebKit audio restriction errors until next gesture
+    }
+  }
+
   private ensureContext(): { ctx: AudioContext; out: AudioNode } | null {
     if (!this.enabled) return null;
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
+    try {
+      if (!this.ctx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return null;
 
-      const ctx = new AudioCtx();
-      this.ctx = ctx;
+        const ctx = new AudioCtx();
+        this.ctx = ctx;
 
-      // Master bus: masterGain -> DynamicsCompressorNode -> 5200Hz Lowpass -> destination
-      const masterGain = ctx.createGain();
-      masterGain.gain.setValueAtTime(this.volume, ctx.currentTime);
+        // Master bus: masterGain -> DynamicsCompressorNode -> 5200Hz Lowpass -> destination
+        const masterGain = ctx.createGain();
+        masterGain.gain.setValueAtTime(this.volume, ctx.currentTime);
 
-      const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.setValueAtTime(-18, ctx.currentTime);
-      compressor.knee.setValueAtTime(16, ctx.currentTime);
-      compressor.ratio.setValueAtTime(8, ctx.currentTime);
-      compressor.attack.setValueAtTime(0.004, ctx.currentTime);
-      compressor.release.setValueAtTime(0.14, ctx.currentTime);
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.setValueAtTime(-18, ctx.currentTime);
+        compressor.knee.setValueAtTime(16, ctx.currentTime);
+        compressor.ratio.setValueAtTime(8, ctx.currentTime);
+        compressor.attack.setValueAtTime(0.004, ctx.currentTime);
+        compressor.release.setValueAtTime(0.14, ctx.currentTime);
 
-      const masterFilter = ctx.createBiquadFilter();
-      masterFilter.type = 'lowpass';
-      masterFilter.frequency.setValueAtTime(5200, ctx.currentTime);
-      masterFilter.Q.setValueAtTime(0.7, ctx.currentTime);
+        const masterFilter = ctx.createBiquadFilter();
+        masterFilter.type = 'lowpass';
+        masterFilter.frequency.setValueAtTime(5200, ctx.currentTime);
+        masterFilter.Q.setValueAtTime(0.7, ctx.currentTime);
 
-      masterGain.connect(compressor);
-      compressor.connect(masterFilter);
-      masterFilter.connect(ctx.destination);
+        masterGain.connect(compressor);
+        compressor.connect(masterFilter);
+        masterFilter.connect(ctx.destination);
 
-      this.masterGain = masterGain;
-      this.compressor = compressor;
-      this.masterFilter = masterFilter;
+        this.masterGain = masterGain;
+        this.compressor = compressor;
+        this.masterFilter = masterFilter;
 
-      this.initNoiseBuffers(ctx);
+        this.initNoiseBuffers(ctx);
+      }
+
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (!this.masterGain) return null;
+      return { ctx: this.ctx, out: this.masterGain };
+    } catch {
+      return null;
     }
-
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    if (!this.masterGain) return null;
-    return { ctx: this.ctx, out: this.masterGain };
   }
 
   private initNoiseBuffers(ctx: AudioContext): void {

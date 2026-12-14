@@ -12,7 +12,7 @@ import { AuthService } from './services/AuthService';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const fxOverlay = document.getElementById('floating-fx-layer');
-console.info('ZomVibe.com v2.0 Gauntlet initialized');
+const bootStartMs = performance.now();
 
 const state = new GameState();
 const sfx = new SoundFX();
@@ -29,6 +29,17 @@ turretSystem.setCombatFX(combatFX);
 zombieSystem.setCombatFX(combatFX);
 
 const hud = new HudController(state, droneSystem, zombieSystem, sceneManager, sfx, auth);
+
+// Unlock Web Audio cleanly on first Safari/mobile user gesture
+window.addEventListener('pointerdown', () => sfx.unlock(), { once: true, passive: true });
+
+// Render initial backdrop frame & measure cold startup time + static draw calls
+baseCompound.update(0, state);
+sceneManager.update(0, state.sunFactor, state.isBlackout);
+sceneManager.render();
+console.info(
+  `ZomVibe initialized in ${Math.round(performance.now() - bootStartMs)}ms · drawCalls=${sceneManager.getDrawCallCount()}`
+);
 
 function findBestClusterTarget(): THREE.Vector3 {
   if (state.focusPingPos) {
@@ -198,9 +209,12 @@ canvas.addEventListener('pointerup', (e) => {
 let lastTime = performance.now();
 let prevPhase: GameState['phase'] = state.phase;
 let prevPendingPerk = state.pendingPerkChoice;
+let prevPaused = state.isPaused;
 let prevCombo = 0;
 let supplyCrateTimer = -1;
 let hudAccumMs = 0;
+let pausedRenderAccumMs = 0;
+let hasRenderedInitialFrame = true;
 let fpsFrameCount = 0;
 let fpsWindowMs = 0;
 let fpsMaxFrameMs = 0;
@@ -212,7 +226,28 @@ function animate(now: number): void {
   const rawDt = Math.min(0.1, elapsedMs / 1000);
   lastTime = now;
 
-  // Measure real render FPS & frame-time every 0.5s
+  // Reset FPS sampling cleanly when resuming from Auth or Pause overlay
+  if (prevPaused && !state.isPaused) {
+    fpsFrameCount = 0;
+    fpsWindowMs = 0;
+    fpsMaxFrameMs = 0;
+    pausedRenderAccumMs = 0;
+  }
+  prevPaused = state.isPaused;
+
+  // Throttle 3D rendering while Auth/Pause overlay is open so Safari UI stays responsive
+  if (state.isPaused) {
+    pausedRenderAccumMs += elapsedMs;
+    if (!hasRenderedInitialFrame || sceneManager.dirty || pausedRenderAccumMs >= 330) {
+      hasRenderedInitialFrame = true;
+      pausedRenderAccumMs = 0;
+      sceneManager.update(0, state.sunFactor, state.isBlackout);
+      sceneManager.render();
+    }
+    return;
+  }
+
+  // Measure real active render FPS & frame-time every 0.5s
   fpsFrameCount++;
   fpsWindowMs += elapsedMs;
   if (elapsedMs > fpsMaxFrameMs) fpsMaxFrameMs = elapsedMs;
@@ -225,10 +260,10 @@ function animate(now: number): void {
     fpsMaxFrameMs = 0;
   }
 
-  // Freeze simulation delta when paused, scale by 1x/2x gameSpeed when active
-  const dt = state.isPaused ? 0 : rawDt * state.gameSpeed;
+  // Scale active simulation delta by 1x/2x gameSpeed
+  const dt = rawDt * state.gameSpeed;
 
-  if (!state.isPaused && state.phase === 'prep') {
+  if (state.phase === 'prep') {
     state.prepTimer -= dt;
     if (state.prepTimer <= 0) {
       zombieSystem.startWave(state);
@@ -249,7 +284,7 @@ function animate(now: number): void {
     prevPhase = state.phase;
   }
 
-  if (!state.isPaused && state.phase === 'combat' && supplyCrateTimer > 0) {
+  if (state.phase === 'combat' && supplyCrateTimer > 0) {
     supplyCrateTimer -= dt;
     if (supplyCrateTimer <= 0) {
       supplyCrateTimer = -1;
@@ -265,7 +300,7 @@ function animate(now: number): void {
   }
 
   // Update AI turrets & get active firing count for power grid draw
-  const firingCount = state.isPaused ? 0 : turretSystem.update(dt, state);
+  const firingCount = turretSystem.update(dt, state);
 
   // Update solar/battery/bitcoin economy & ability cooldowns
   state.updateEconomy(dt, firingCount);
@@ -278,10 +313,8 @@ function animate(now: number): void {
 
   // Update zombies, dropship drones, 3D compound meshes, VFX & lighting
   zombieSystem.update(dt, state);
-  if (!state.isPaused) {
-    droneSystem.update(dt);
-    combatFX.update(dt, state.sunFactor);
-  }
+  droneSystem.update(dt);
+  combatFX.update(dt, state.sunFactor);
   baseCompound.update(dt, state);
   sceneManager.update(dt, state.sunFactor, state.isBlackout);
 

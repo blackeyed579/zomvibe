@@ -3,7 +3,6 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ProceduralTextures } from './ProceduralTextures';
 import { CityEnvironment } from './CityEnvironment';
 
@@ -32,8 +31,10 @@ export class SceneManager {
   public scene: THREE.Scene;
   public camera: THREE.PerspectiveCamera;
   public renderer: THREE.WebGLRenderer;
-  public composer: EffectComposer;
+  public composer: EffectComposer | null = null;
   public bloomEnabled = false;
+  public dirty = true;
+  public contextLost = false;
   public textures: ProceduralTextures;
   private cityEnv!: CityEnvironment;
 
@@ -99,44 +100,42 @@ export class SceneManager {
       300
     );
 
+    const ua = navigator.userAgent;
+    const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Android/i.test(ua);
+    const isMobile = window.innerWidth <= 820 || /iPhone|iPad|iPod|Android/i.test(ua);
+
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
-      powerPreference: 'high-performance',
+      antialias: !isMobile,
+      powerPreference: 'default',
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+    this.renderer.setPixelRatio(
+      isSafari || isMobile ? 1 : Math.min(window.devicePixelRatio, 1.25)
+    );
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.38;
 
-    // Physical PBR Environment Reflections so metal, wet asphalt, glass & skin look genuinely 3D
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.42;
-    pmrem.dispose();
-
-    // Post-processing Bloom Pipeline (subtle natural bloom on lights, muzzle flashes & windows)
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.32,
-      0.5,
-      0.78
-    );
-    this.composer.addPass(bloomPass);
-    this.composer.addPass(new OutputPass());
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.dirty = true;
+    });
 
     // Multi-point Tactical Lighting
-    this.ambientLight = new THREE.HemisphereLight(0xffffff, 0xb8a389, 2.25);
+    this.ambientLight = new THREE.HemisphereLight(0xffffff, 0xb8a389, 2.35);
     this.scene.add(this.ambientLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff6dc, 5.2);
     this.sunLight.position.set(34, 48, 28);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    const shadowSize = isSafari || isMobile ? 512 : 1024;
+    this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.bias = -0.0005;
     const d = 42;
     this.sunLight.shadow.camera.left = -d;
@@ -148,7 +147,7 @@ export class SceneManager {
     this.scene.add(this.sunLight);
 
     // Cool cyan rim light from opposite angle for crisp 3D silhouette separation
-    this.rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+    this.rimLight = new THREE.DirectionalLight(0x38bdf8, 0.95);
     this.rimLight.position.set(-35, 22, -28);
     this.scene.add(this.rimLight);
 
@@ -302,6 +301,7 @@ export class SceneManager {
         if (this.lastPinchDist > 0) {
           const delta = this.lastPinchDist - dist;
           this.targetRadius = Math.max(20, Math.min(82, this.targetRadius + delta * 0.14));
+          this.dirty = true;
         }
         this.lastPinchDist = dist;
         return;
@@ -314,6 +314,7 @@ export class SceneManager {
 
       this.targetTheta -= dx * 0.0075;
       this.targetPhi = Math.max(0.22, Math.min(Math.PI * 0.43, this.targetPhi - dy * 0.0065));
+      this.dirty = true;
     });
 
     const releasePointer = (e: PointerEvent) => {
@@ -338,6 +339,7 @@ export class SceneManager {
       (e) => {
         e.preventDefault();
         this.targetRadius = Math.max(20, Math.min(82, this.targetRadius + e.deltaY * 0.03));
+        this.dirty = true;
       },
       { passive: false }
     );
@@ -348,6 +350,7 @@ export class SceneManager {
     this.targetRadius = isPortrait ? 56 : 38;
     this.targetTheta = Math.PI * 0.27;
     this.targetPhi = isPortrait ? Math.PI * 0.27 : Math.PI * 0.31;
+    this.dirty = true;
   }
 
   public getCityEnv(): CityEnvironment {
@@ -366,6 +369,7 @@ export class SceneManager {
 
   public addCameraShake(amount: number): void {
     this.shakeIntensity = Math.min(0.65, this.shakeIntensity + amount);
+    this.dirty = true;
   }
 
   private updateCameraPosition(): void {
@@ -437,6 +441,24 @@ export class SceneManager {
 
   public setBloomEnabled(enabled: boolean): void {
     this.bloomEnabled = enabled;
+    if (enabled && !this.composer) {
+      const composer = new EffectComposer(this.renderer);
+      composer.addPass(new RenderPass(this.scene, this.camera));
+      const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        0.32,
+        0.5,
+        0.78
+      );
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+      this.composer = composer;
+    }
+    this.dirty = true;
+  }
+
+  public getDrawCallCount(): number {
+    return this.renderer.info.render.calls;
   }
 
   public pulseDynamicLight(
@@ -505,7 +527,6 @@ export class SceneManager {
     }
 
     this.renderer.toneMappingExposure = 1.06 + (1.38 - 1.06) * dayT;
-    this.scene.environmentIntensity = 0.34 + dayT * 0.24;
 
     const starMat = this.starField.material as THREE.PointsMaterial;
     starMat.opacity = Math.max(0.02, (1 - dayT) * 0.88);
@@ -529,8 +550,8 @@ export class SceneManager {
     // Warm sky/ground hemisphere in day -> moody slate-blue night ambient
     this.ambientLight.color.setHex(0x5b7db1).lerp(this.whiteColor, dayT);
     this.ambientLight.groundColor.setHex(0x161d2b).lerp(this.dayGroundColor, dayT);
-    this.ambientLight.intensity = 0.55 + (2.25 - 0.55) * dayT;
-    this.rimLight.intensity = 0.85 - dayT * 0.45;
+    this.ambientLight.intensity = 0.68 + (2.35 - 0.68) * dayT;
+    this.rimLight.intensity = 0.95 - dayT * 0.42;
 
     this.bunkerSpotLight.intensity = isBlackout ? 0.6 : (1 - dayT) * 2.4 + 0.25;
     this.bunkerSpotLight.color.setHex(isBlackout ? 0xef4444 : 0x38bdf8);
@@ -591,17 +612,20 @@ export class SceneManager {
   }
 
   public render(): void {
-    if (this.bloomEnabled) {
+    if (this.contextLost) return;
+    if (this.bloomEnabled && this.composer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+    this.dirty = false;
   }
 
   private onResize(): void {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.composer.setSize(window.innerWidth, window.innerHeight);
+    this.composer?.setSize(window.innerWidth, window.innerHeight);
+    this.dirty = true;
   }
 }

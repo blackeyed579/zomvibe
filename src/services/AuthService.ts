@@ -73,10 +73,24 @@ export class AuthService {
   public currentUser: UserProfile | null = null;
   public backendAvailable = false;
 
-  public async init(): Promise<UserProfile | null> {
-    // Check if production /api backend is online
+  private async fetchWithTimeout(
+    input: RequestInfo | URL,
+    init: RequestInit = {},
+    timeoutMs = 2500
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch('/api/health', { method: 'GET' });
+      return await fetch(input, { ...init, signal: controller.signal });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  public async init(): Promise<UserProfile | null> {
+    // Check if production /api backend is online (bounded 2.5s timeout so Safari never stalls)
+    try {
+      const res = await this.fetchWithTimeout('/api/health', { method: 'GET' }, 2500);
       if (res.ok) {
         const data = (await res.json()) as { ok?: boolean };
         this.backendAvailable = Boolean(data.ok);
@@ -89,9 +103,11 @@ export class AuthService {
       const token = localStorage.getItem(AUTH_TOKEN_KEY);
       if (token) {
         try {
-          const res = await fetch('/api/auth/me', {
-            headers: { Authorization: `Bearer ${token}` },
-          });
+          const res = await this.fetchWithTimeout(
+            '/api/auth/me',
+            { headers: { Authorization: `Bearer ${token}` } },
+            2500
+          );
           if (res.ok) {
             const data = (await res.json()) as { username: string; highScores: HighScoreBoard };
             this.currentUser = {

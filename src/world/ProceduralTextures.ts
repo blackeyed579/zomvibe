@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 /**
- * Generates realistic procedural PBR CanvasTextures (diffuse + bump + soft radial light)
- * so surfaces look gritty, weathered, and organic rather than flat/vectorish.
+ * Generates procedural PBR CanvasTextures (diffuse + bump + soft radial light)
+ * using fast direct ImageData pixel buffers (< 10ms on Safari WebKit).
  */
 export class ProceduralTextures {
   public readonly ground: THREE.CanvasTexture;
@@ -35,129 +35,168 @@ export class ProceduralTextures {
     this.zombieCloth = this.createZombieClothTexture();
   }
 
+  private createPrng(seed: number): () => number {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  private clampByte(v: number): number {
+    return v < 0 ? 0 : v > 255 ? 255 : v | 0;
+  }
+
   private createWastelandGround(): THREE.CanvasTexture {
-    const size = 512;
+    const size = 256;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+    const rand = this.createPrng(101);
 
-    ctx.fillStyle = '#242a33';
-    ctx.fillRect(0, 0, size, size);
-
-    // Organic dirt/grass/gravel mottling
-    for (let i = 0; i < 900; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      const r = Math.random() * 18 + 4;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      const col =
-        Math.random() > 0.6
-          ? 'rgba(32, 44, 34, 0.25)'
-          : Math.random() > 0.5
-          ? 'rgba(52, 48, 44, 0.24)'
-          : 'rgba(14, 18, 24, 0.3)';
-      g.addColorStop(0, col);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+    // Precompute smooth coarse mottle grid (16x16) for fast bilinear organic blotches
+    const grid = 16;
+    const mottle = new Float32Array(grid * grid);
+    for (let i = 0; i < mottle.length; i++) {
+      mottle[i] = rand();
     }
 
-    // Fine mineral grit
-    for (let i = 0; i < 8000; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      ctx.fillStyle =
-        Math.random() > 0.5 ? 'rgba(140, 148, 160, 0.14)' : 'rgba(6, 9, 14, 0.35)';
-      ctx.fillRect(x, y, 1.5, 1.5);
+    for (let y = 0; y < size; y++) {
+      const gy = (y / size) * grid;
+      const y0 = Math.floor(gy) % grid;
+      const y1 = (y0 + 1) % grid;
+      const fy = gy - Math.floor(gy);
+      for (let x = 0; x < size; x++) {
+        const gx = (x / size) * grid;
+        const x0 = Math.floor(gx) % grid;
+        const x1 = (x0 + 1) % grid;
+        const fx = gx - Math.floor(gx);
+
+        const m00 = mottle[y0 * grid + x0];
+        const m10 = mottle[y0 * grid + x1];
+        const m01 = mottle[y1 * grid + x0];
+        const m11 = mottle[y1 * grid + x1];
+        const m =
+          (m00 * (1 - fx) + m10 * fx) * (1 - fy) +
+          (m01 * (1 - fx) + m11 * fx) * fy;
+
+        const grit = (rand() - 0.5) * 26;
+        let r = 36 + (m - 0.5) * 14 + grit;
+        let g = 42 + (m - 0.5) * 18 + grit;
+        let b = 51 + (0.5 - m) * 12 + grit;
+
+        if (m > 0.65) {
+          g += 6;
+        } else if (m < 0.35) {
+          r -= 6;
+          g -= 6;
+          b -= 6;
+        }
+
+        const idx = (y * size + x) * 4;
+        data[idx] = this.clampByte(r);
+        data[idx + 1] = this.clampByte(g);
+        data[idx + 2] = this.clampByte(b);
+        data[idx + 3] = 255;
+      }
     }
+
+    ctx.putImageData(img, 0, 0);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(16, 16);
+    tex.repeat.set(18, 18);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
   private createAsphaltTexture(isBump: boolean): THREE.CanvasTexture {
-    const size = 512;
+    const size = 256;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+    const rand = this.createPrng(202);
 
-    ctx.fillStyle = isBump ? '#808080' : '#1f232a';
-    ctx.fillRect(0, 0, size, size);
-
-    // Dirt & gravel drift along road edges + weathered dark oil stains
-    for (let i = 0; i < 110; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      const r = Math.random() * 28 + 8;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      if (isBump) {
-        g.addColorStop(0, Math.random() > 0.5 ? 'rgba(40,40,40,0.45)' : 'rgba(170,170,170,0.25)');
-      } else {
-        const roll = Math.random();
-        const col =
-          roll > 0.65
-            ? 'rgba(58, 52, 44, 0.36)' // dirt & dried mud drift
-            : roll > 0.3
-            ? 'rgba(8, 10, 14, 0.52)' // dark oil/tar patch
-            : 'rgba(65, 70, 78, 0.25)'; // worn aggregate
-        g.addColorStop(0, col);
-      }
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+    const grid = 12;
+    const mottle = new Float32Array(grid * grid);
+    for (let i = 0; i < mottle.length; i++) {
+      mottle[i] = rand();
     }
 
-    // Coarse stone aggregate speckle
-    for (let i = 0; i < 18000; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      const v = Math.random();
-      if (isBump) {
-        const g = Math.floor(82 + v * 105);
-        ctx.fillStyle = `rgb(${g},${g},${g})`;
-      } else {
-        ctx.fillStyle = v > 0.5 ? 'rgba(92, 98, 108, 0.26)' : 'rgba(8, 10, 14, 0.45)';
+    for (let y = 0; y < size; y++) {
+      const gy = (y / size) * grid;
+      const y0 = Math.floor(gy) % grid;
+      const y1 = (y0 + 1) % grid;
+      const fy = gy - Math.floor(gy);
+      for (let x = 0; x < size; x++) {
+        const gx = (x / size) * grid;
+        const x0 = Math.floor(gx) % grid;
+        const x1 = (x0 + 1) % grid;
+        const fx = gx - Math.floor(gx);
+
+        const m =
+          (mottle[y0 * grid + x0] * (1 - fx) + mottle[y0 * grid + x1] * fx) * (1 - fy) +
+          (mottle[y1 * grid + x0] * (1 - fx) + mottle[y1 * grid + x1] * fx) * fy;
+
+        const speckle = rand();
+        const idx = (y * size + x) * 4;
+
+        if (isBump) {
+          const base = 126 + (m - 0.5) * 40 + (speckle - 0.5) * 68;
+          const v = this.clampByte(base);
+          data[idx] = v;
+          data[idx + 1] = v;
+          data[idx + 2] = v;
+          data[idx + 3] = 255;
+        } else {
+          const coarse = (speckle - 0.5) * 30;
+          let r = 31 + (m > 0.65 ? 14 : m < 0.32 ? -10 : 0) + coarse;
+          let g = 35 + (m > 0.65 ? 10 : m < 0.32 ? -10 : 0) + coarse;
+          let b = 42 + (m > 0.65 ? 4 : m < 0.32 ? -10 : 0) + coarse;
+          data[idx] = this.clampByte(r);
+          data[idx + 1] = this.clampByte(g);
+          data[idx + 2] = this.clampByte(b);
+          data[idx + 3] = 255;
+        }
       }
-      ctx.fillRect(x, y, 1.8, 1.8);
     }
+
+    ctx.putImageData(img, 0, 0);
 
     // Jagged deep road fracture cracks & spiderweb fissures
     ctx.strokeStyle = isBump ? '#151515' : 'rgba(5, 7, 10, 0.85)';
-    for (let i = 0; i < 34; i++) {
-      ctx.lineWidth = 1.4 + Math.random() * 1.8;
+    for (let i = 0; i < 16; i++) {
+      ctx.lineWidth = 1.0 + rand() * 1.3;
       ctx.beginPath();
-      let x = Math.random() * size;
-      let y = Math.random() * size;
+      let x = rand() * size;
+      let y = rand() * size;
       ctx.moveTo(x, y);
-      for (let s = 0; s < 6; s++) {
-        x += (Math.random() - 0.5) * 68;
-        y += (Math.random() - 0.5) * 68;
+      for (let s = 0; s < 5; s++) {
+        x += (rand() - 0.5) * 38;
+        y += (rand() - 0.5) * 38;
         ctx.lineTo(x, y);
       }
       ctx.stroke();
     }
 
     // Damaged asphalt potholes (dark rough sunken craters with gravel rim)
-    for (let p = 0; p < 9; p++) {
-      const px = 40 + Math.random() * (size - 80);
-      const py = 40 + Math.random() * (size - 80);
-      const pr = 12 + Math.random() * 18;
+    for (let p = 0; p < 6; p++) {
+      const px = 24 + rand() * (size - 48);
+      const py = 24 + rand() * (size - 48);
+      const pr = 7 + rand() * 10;
       ctx.fillStyle = isBump ? '#202020' : '#0d1015';
       ctx.beginPath();
-      ctx.ellipse(px, py, pr, pr * 0.72, Math.random() * Math.PI, 0, Math.PI * 2);
+      ctx.ellipse(px, py, pr, pr * 0.72, rand() * Math.PI, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = isBump ? '#b0b0b0' : 'rgba(95, 90, 82, 0.55)';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
     }
 
@@ -175,17 +214,26 @@ export class ProceduralTextures {
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+    const rand = this.createPrng(303);
 
-    ctx.fillStyle = isBump ? '#808080' : '#3a4350';
-    ctx.fillRect(0, 0, size, size);
-
-    for (let i = 0; i < 3800; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      ctx.fillStyle =
-        Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.14)';
-      ctx.fillRect(x, y, 2, 2);
+    for (let i = 0; i < data.length; i += 4) {
+      const n = (rand() - 0.5) * 22;
+      if (isBump) {
+        const v = this.clampByte(128 + n);
+        data[i] = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+      } else {
+        data[i] = this.clampByte(58 + n);
+        data[i + 1] = this.clampByte(67 + n);
+        data[i + 2] = this.clampByte(80 + n);
+      }
+      data[i + 3] = 255;
     }
+
+    ctx.putImageData(img, 0, 0);
 
     // Weathered concrete seam lines & grime
     ctx.strokeStyle = isBump ? '#303030' : 'rgba(12, 16, 22, 0.55)';
@@ -247,42 +295,45 @@ export class ProceduralTextures {
   }
 
   private createHelipadTexture(): THREE.CanvasTexture {
-    const size = 512;
+    const size = 256;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+    const rand = this.createPrng(404);
 
-    ctx.fillStyle = '#1d2430';
-    ctx.fillRect(0, 0, size, size);
-
-    // Worn concrete speckle
-    for (let i = 0; i < 4000; i++) {
-      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.12)';
-      ctx.fillRect(Math.random() * size, Math.random() * size, 2, 2);
+    for (let i = 0; i < data.length; i += 4) {
+      const n = (rand() - 0.5) * 16;
+      data[i] = this.clampByte(29 + n);
+      data[i + 1] = this.clampByte(36 + n);
+      data[i + 2] = this.clampByte(48 + n);
+      data[i + 3] = 255;
     }
+    ctx.putImageData(img, 0, 0);
 
     const cx = size / 2;
     const cy = size / 2;
 
     ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
-    ctx.lineWidth = 14;
-    ctx.setLineDash([28, 18]);
+    ctx.lineWidth = 7;
+    ctx.setLineDash([14, 9]);
     ctx.beginPath();
-    ctx.arc(cx, cy, 218, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 109, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.8)';
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.arc(cx, cy, 174, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 87, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
-    ctx.fillRect(cx - 72, cy - 86, 28, 172);
-    ctx.fillRect(cx + 44, cy - 86, 28, 172);
-    ctx.fillRect(cx - 72, cy - 14, 144, 28);
+    ctx.fillRect(cx - 36, cy - 43, 14, 86);
+    ctx.fillRect(cx + 22, cy - 43, 14, 86);
+    ctx.fillRect(cx - 36, cy - 7, 72, 14);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -370,52 +421,84 @@ export class ProceduralTextures {
 
   /** Mottled decaying flesh & bruised veins texture for realistic organic zombies */
   private createZombieSkinTexture(isBump: boolean): THREE.CanvasTexture {
-    const size = 256;
+    const size = 128;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+    const rand = this.createPrng(505);
 
-    ctx.fillStyle = isBump ? '#808080' : '#8b957c';
-    ctx.fillRect(0, 0, size, size);
-
-    // Mottled pallor, bruising & wound patches
-    for (let i = 0; i < 320; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      const r = Math.random() * 18 + 5;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      if (isBump) {
-        const shade = Math.random() > 0.5 ? 'rgba(200,200,200,0.35)' : 'rgba(50,50,50,0.4)';
-        g.addColorStop(0, shade);
-      } else {
-        const roll = Math.random();
-        const col =
-          roll > 0.82
-            ? 'rgba(110, 22, 22, 0.48)' // dried blood / laceration
-            : roll > 0.45
-            ? 'rgba(72, 82, 68, 0.35)' // necrotic pallor
-            : 'rgba(148, 154, 128, 0.28)';
-        g.addColorStop(0, col);
-      }
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+    const grid = 10;
+    const mottleA = new Float32Array(grid * grid);
+    const mottleB = new Float32Array(grid * grid);
+    for (let i = 0; i < mottleA.length; i++) {
+      mottleA[i] = rand();
+      mottleB[i] = rand();
     }
+
+    for (let y = 0; y < size; y++) {
+      const gy = (y / size) * grid;
+      const y0 = Math.floor(gy) % grid;
+      const y1 = (y0 + 1) % grid;
+      const fy = gy - Math.floor(gy);
+      for (let x = 0; x < size; x++) {
+        const gx = (x / size) * grid;
+        const x0 = Math.floor(gx) % grid;
+        const x1 = (x0 + 1) % grid;
+        const fx = gx - Math.floor(gx);
+
+        const ma =
+          (mottleA[y0 * grid + x0] * (1 - fx) + mottleA[y0 * grid + x1] * fx) * (1 - fy) +
+          (mottleA[y1 * grid + x0] * (1 - fx) + mottleA[y1 * grid + x1] * fx) * fy;
+        const mb =
+          (mottleB[y0 * grid + x0] * (1 - fx) + mottleB[y0 * grid + x1] * fx) * (1 - fy) +
+          (mottleB[y1 * grid + x0] * (1 - fx) + mottleB[y1 * grid + x1] * fx) * fy;
+
+        const grain = (rand() - 0.5) * 18;
+        const idx = (y * size + x) * 4;
+
+        if (isBump) {
+          const v = this.clampByte(128 + (ma - 0.5) * 70 + grain);
+          data[idx] = v;
+          data[idx + 1] = v;
+          data[idx + 2] = v;
+        } else {
+          let r = 139 + (ma - 0.5) * 32 + grain;
+          let g = 149 + (ma - 0.5) * 28 + grain;
+          let b = 124 + (ma - 0.5) * 22 + grain;
+          if (mb > 0.72) {
+            // Dried blood / bruise patch
+            r = 118 + grain * 0.5;
+            g = 42 + grain * 0.5;
+            b = 42 + grain * 0.5;
+          } else if (ma < 0.34) {
+            r -= 28;
+            g -= 22;
+            b -= 20;
+          }
+          data[idx] = this.clampByte(r);
+          data[idx + 1] = this.clampByte(g);
+          data[idx + 2] = this.clampByte(b);
+        }
+        data[idx + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(img, 0, 0);
 
     // Subtle dark veins
     ctx.strokeStyle = isBump ? 'rgba(40,40,40,0.5)' : 'rgba(42, 26, 36, 0.42)';
-    ctx.lineWidth = 1.2;
-    for (let i = 0; i < 24; i++) {
+    ctx.lineWidth = 1.0;
+    for (let i = 0; i < 14; i++) {
       ctx.beginPath();
-      let x = Math.random() * size;
-      let y = Math.random() * size;
+      let x = rand() * size;
+      let y = rand() * size;
       ctx.moveTo(x, y);
-      for (let s = 0; s < 4; s++) {
-        x += (Math.random() - 0.5) * 32;
-        y += (Math.random() - 0.5) * 32;
+      for (let s = 0; s < 3; s++) {
+        x += (rand() - 0.5) * 24;
+        y += (rand() - 0.5) * 24;
         ctx.lineTo(x, y);
       }
       ctx.stroke();
@@ -428,38 +511,61 @@ export class ProceduralTextures {
 
   /** Grimy tattered fabric with blood splatters for zombie clothing */
   private createZombieClothTexture(): THREE.CanvasTexture {
-    const size = 256;
+    const size = 128;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+    const rand = this.createPrng(606);
 
-    ctx.fillStyle = '#4b5563';
-    ctx.fillRect(0, 0, size, size);
-
-    // Woven fabric grain
-    for (let y = 0; y < size; y += 3) {
-      ctx.fillStyle = y % 6 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
-      ctx.fillRect(0, y, size, 1);
+    const grid = 8;
+    const stains = new Float32Array(grid * grid);
+    for (let i = 0; i < stains.length; i++) {
+      stains[i] = rand();
     }
 
-    // Grime & dried bloodstains
-    for (let i = 0; i < 95; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      const r = Math.random() * 20 + 6;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(
-        0,
-        Math.random() > 0.65 ? 'rgba(98, 16, 16, 0.55)' : 'rgba(20, 22, 26, 0.45)'
-      );
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+    for (let y = 0; y < size; y++) {
+      const gy = (y / size) * grid;
+      const y0 = Math.floor(gy) % grid;
+      const y1 = (y0 + 1) % grid;
+      const fy = gy - Math.floor(gy);
+      const weave = y % 4 === 0 ? 6 : y % 2 === 0 ? -7 : 0;
+
+      for (let x = 0; x < size; x++) {
+        const gx = (x / size) * grid;
+        const x0 = Math.floor(gx) % grid;
+        const x1 = (x0 + 1) % grid;
+        const fx = gx - Math.floor(gx);
+
+        const s =
+          (stains[y0 * grid + x0] * (1 - fx) + stains[y0 * grid + x1] * fx) * (1 - fy) +
+          (stains[y1 * grid + x0] * (1 - fx) + stains[y1 * grid + x1] * fx) * fy;
+
+        const grain = (rand() - 0.5) * 14 + weave;
+        let r = 75 + grain;
+        let g = 85 + grain;
+        let b = 99 + grain;
+        if (s > 0.7) {
+          r = 98 + grain * 0.5;
+          g = 24 + grain * 0.5;
+          b = 24 + grain * 0.5;
+        } else if (s < 0.34) {
+          r -= 24;
+          g -= 24;
+          b -= 24;
+        }
+
+        const idx = (y * size + x) * 4;
+        data[idx] = this.clampByte(r);
+        data[idx + 1] = this.clampByte(g);
+        data[idx + 2] = this.clampByte(b);
+        data[idx + 3] = 255;
+      }
     }
 
+    ctx.putImageData(img, 0, 0);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;

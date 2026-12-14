@@ -528,6 +528,7 @@ export class HudController {
   }
 
   private enterGameWithUser(user: UserProfile): void {
+    this.sfx.unlock();
     this.state.applyUserProfile(user.username, user.isGuest, user.highScores);
     this.el('auth-overlay').classList.add('hidden');
     this.state.isPaused = false;
@@ -537,6 +538,7 @@ export class HudController {
         : `Welcome Commander ${user.username}! High scores will auto-save.`,
       'info'
     );
+    this.forceUpdate();
   }
 
   private toggleGameSpeed(): void {
@@ -1041,12 +1043,13 @@ export class HudController {
     this.el('auto-eco-badge').classList.toggle('hidden', !s.autoEcoActive);
     this.el('mob-auto-eco-badge').classList.toggle('hidden', !s.autoEcoActive);
 
+    const drawCalls = this.sceneManager.getDrawCallCount();
     if (s.fps !== this.lastSyncedFps || Math.abs(s.frameMs - this.lastSyncedFrameMs) >= 0.05) {
       this.lastSyncedFps = s.fps;
       this.lastSyncedFrameMs = s.frameMs;
       const fpsEl = this.el('hud-fps');
       fpsEl.textContent = `${s.fps} FPS`;
-      fpsEl.title = `Live Render: ${s.fps} FPS (${s.frameMs.toFixed(1)}ms avg, ${s.maxFrameMs.toFixed(1)}ms max)`;
+      fpsEl.title = `Live Render: ${s.fps} FPS (${s.frameMs.toFixed(1)}ms avg, ${s.maxFrameMs.toFixed(1)}ms max · ${drawCalls} calls)`;
       fpsEl.style.color = s.fps >= 45 ? '#34d399' : s.fps >= 28 ? '#fbbf24' : '#f87171';
     }
 
