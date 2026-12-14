@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ProceduralTextures } from './ProceduralTextures';
 import { CityEnvironment } from './CityEnvironment';
 
@@ -87,16 +88,22 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.08;
 
-    // Post-processing Bloom Pipeline
+    // Physical PBR Environment Reflections so metal, wet asphalt, glass & skin look genuinely 3D
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.42;
+    pmrem.dispose();
+
+    // Post-processing Bloom Pipeline (subtle natural bloom on lights, muzzle flashes & windows)
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.42, // subtle cinematic glow strength
-      0.55, // radius
-      0.72  // threshold so only emissives/tracers/lights bloom
+      0.32,
+      0.5,
+      0.78
     );
     this.composer.addPass(bloomPass);
     this.composer.addPass(new OutputPass());
@@ -139,7 +146,7 @@ export class SceneManager {
 
     this.buildSkyAndStars();
     this.buildEnvironment();
-    this.cityEnv = new CityEnvironment(this.scene);
+    this.cityEnv = new CityEnvironment(this.scene, this.textures);
     this.resetCamera();
     this.camRadius = this.targetRadius;
     this.camTheta = this.targetTheta;
@@ -195,13 +202,13 @@ export class SceneManager {
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    // Animated Radar Sweep Sector on the ground (r = 14.5..32.5m)
+    // Ultra-subtle faded tarmac range markings (no harsh neon vector rings!)
     const sweepGeo = new THREE.RingGeometry(14.5, 32.5, 32, 1, 0, Math.PI * 0.14);
     const sweepMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.055,
+      opacity: 0.025,
       depthWrite: false,
     });
     this.radarSweepMesh = new THREE.Mesh(sweepGeo, sweepMat);
@@ -209,30 +216,28 @@ export class SceneManager {
     this.radarSweepMesh.position.y = 0.048;
     this.scene.add(this.radarSweepMesh);
 
-    // Outer Turret Max-Range Ring (r = 32.5m)
-    const rangeRingGeo = new THREE.RingGeometry(32.25, 32.55, 96);
+    const rangeRingGeo = new THREE.RingGeometry(32.3, 32.5, 96);
     const rangeRingMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0x94a3b8,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.16,
     });
     const rangeRing = new THREE.Mesh(rangeRingGeo, rangeRingMat);
     rangeRing.rotation.x = -Math.PI / 2;
-    rangeRing.position.y = 0.045;
+    rangeRing.position.y = 0.042;
     this.scene.add(rangeRing);
 
-    // Perimeter Danger Warning Ring (r = 15.2m)
-    const dangerRingGeo = new THREE.RingGeometry(14.95, 15.25, 64);
+    const dangerRingGeo = new THREE.RingGeometry(15.0, 15.2, 64);
     const dangerRingMat = new THREE.MeshBasicMaterial({
-      color: 0xf59e0b,
+      color: 0xd97706,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.2,
     });
     const dangerRing = new THREE.Mesh(dangerRingGeo, dangerRingMat);
     dangerRing.rotation.x = -Math.PI / 2;
-    dangerRing.position.y = 0.048;
+    dangerRing.position.y = 0.044;
     this.scene.add(dangerRing);
   }
 

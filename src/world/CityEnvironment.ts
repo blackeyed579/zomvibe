@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ProceduralTextures } from './ProceduralTextures';
 
 interface StreetLightRig {
   bulbMat: THREE.MeshBasicMaterial;
@@ -8,21 +9,15 @@ interface StreetLightRig {
   baseIntensity: number;
 }
 
-/**
- * Builds a stylized urban city district around the ZomVibe compound:
- * - 4 Asphalt City Avenues with yellow centerlines, white crosswalks & concrete sidewalks
- * - Warm Sodium-Amber City Streetlamps with volumetric light cones & glowing asphalt light pools
- * - Yellow Portable Tripod Floodlight Stands around the perimeter (just like survival-defense arenas)
- * - 4 City Block Quadrants with lit-window buildings, neon rooftop signs, abandoned fire truck,
- *   armored camper RV, parked sedans with blinking hazard lights, pine trees, barrels & sandbags
- */
 export class CityEnvironment {
   private root = new THREE.Group();
+  private textures: ProceduralTextures;
   private streetLights: StreetLightRig[] = [];
   private hazardLights: THREE.Mesh[] = [];
   private windowMats: THREE.MeshBasicMaterial[] = [];
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, textures: ProceduralTextures) {
+    this.textures = textures;
     this.buildAvenuesAndCrosswalks();
     this.buildCityStreetlights();
     this.buildPerimeterTripodFloodlights();
@@ -94,28 +89,40 @@ export class CityEnvironment {
   }
 
   private buildAvenuesAndCrosswalks(): void {
+    // Realistic weathered PBR asphalt with stone-aggregate bump map & wet specular sheen
     const asphaltMat = new THREE.MeshStandardMaterial({
-      color: 0x1e2532,
-      roughness: 0.88,
-      metalness: 0.08,
+      map: this.textures.asphalt,
+      bumpMap: this.textures.asphaltBump,
+      bumpScale: 0.06,
+      roughness: 0.68,
+      metalness: 0.14,
     });
     const sidewalkMat = new THREE.MeshStandardMaterial({
-      color: 0x3a4556,
+      map: this.textures.concrete,
+      bumpMap: this.textures.concreteBump,
+      bumpScale: 0.04,
+      color: 0x6b7788,
       roughness: 0.82,
-      metalness: 0.1,
+      metalness: 0.08,
     });
-    const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    const crosswalkMat = new THREE.MeshBasicMaterial({
-      color: 0xe2e8f0,
+    const yellowLineMat = new THREE.MeshStandardMaterial({
+      color: 0xd9a826,
+      roughness: 0.72,
+      metalness: 0.05,
+    });
+    const crosswalkMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.78,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.76,
     });
+    const barrierGeo = new THREE.BoxGeometry(2.1, 0.85, 0.65);
 
     for (let i = 0; i < 4; i++) {
       const roadGroup = new THREE.Group();
       roadGroup.rotation.y = (i * Math.PI) / 2;
 
-      // Wide 2-lane city asphalt street
+      // Wide 2-lane weathered asphalt street
       const road = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 80), asphaltMat);
       road.rotation.x = -Math.PI / 2;
       road.position.set(0, 0.02, 54);
@@ -124,26 +131,38 @@ export class CityEnvironment {
 
       // Raised concrete sidewalks flanking both sides of the avenue
       for (const side of [-4.9, 4.9]) {
-        const sw = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 78), sidewalkMat);
-        sw.position.set(side, 0.08, 55);
+        const sw = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.18, 78), sidewalkMat);
+        sw.position.set(side, 0.09, 55);
         sw.receiveShadow = true;
         roadGroup.add(sw);
       }
 
-      // Dashed yellow street centerlines
+      // Painted yellow road centerlines (lit by streetlights & headlights!)
       for (let d = 22; d < 88; d += 5.2) {
-        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 2.4), yellowLineMat);
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 2.3), yellowLineMat);
         dash.rotation.x = -Math.PI / 2;
         dash.position.set(0, 0.036, d);
+        dash.receiveShadow = true;
         roadGroup.add(dash);
       }
 
-      // White painted crosswalk zebra stripes at the compound perimeter approach (z = 18.2)
+      // White painted crosswalk zebra stripes at compound approach
       for (let s = -2.8; s <= 2.8; s += 1.12) {
-        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 2.3), crosswalkMat);
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 2.3), crosswalkMat);
         stripe.rotation.x = -Math.PI / 2;
         stripe.position.set(s, 0.038, 18.2);
+        stripe.receiveShadow = true;
         roadGroup.add(stripe);
+      }
+
+      // Concrete Jersey roadblock barriers flanking the avenue edge
+      for (const bx of [-3.3, 3.3]) {
+        const barrier = new THREE.Mesh(barrierGeo, sidewalkMat);
+        barrier.position.set(bx, 0.425, 21.5);
+        barrier.rotation.y = bx < 0 ? 0.28 : -0.28;
+        barrier.castShadow = true;
+        barrier.receiveShadow = true;
+        roadGroup.add(barrier);
       }
 
       this.root.add(roadGroup);
@@ -206,26 +225,29 @@ export class CityEnvironment {
         bulb.position.set(inwardDir * 1.65, 5.92, 0);
         lampUnit.add(bulb);
 
-        // Volumetric golden light cone beaming onto the street
+        // Volumetric golden light cone beaming onto the street (soft additive glow)
         const coneMat = new THREE.MeshBasicMaterial({
           color: 0xfef08a,
           transparent: true,
-          opacity: 0.14,
+          opacity: 0.08,
           side: THREE.DoubleSide,
           depthWrite: false,
+          blending: THREE.AdditiveBlending,
         });
         const cone = new THREE.Mesh(coneGeo, coneMat);
         cone.position.set(inwardDir * 1.65, 2.95, 0);
         lampUnit.add(cone);
 
-        // Warm illuminated light pool directly on the asphalt (makes zombies pop!)
+        // Soft radial-gradient illuminated pool on the asphalt (no hard vector edges!)
         const poolMat = new THREE.MeshBasicMaterial({
-          color: 0xfde68a,
+          map: this.textures.softLightPool,
+          color: 0xffe49e,
           transparent: true,
-          opacity: 0.24,
+          opacity: 0.55,
           depthWrite: false,
+          blending: THREE.AdditiveBlending,
         });
-        const pool = new THREE.Mesh(poolGeo, poolMat);
+        const pool = new THREE.Mesh(new THREE.PlaneGeometry(13.5, 13.5), poolMat);
         pool.rotation.x = -Math.PI / 2;
         pool.position.set(inwardDir * 1.65, 0.055, 0);
         lampUnit.add(pool);
@@ -311,27 +333,30 @@ export class CityEnvironment {
       panel.position.set(0, 0, 0.12);
       head.add(panel);
 
-      // Forward-angled volumetric warm beam cone
+      // Forward-angled volumetric warm beam cone (soft additive)
       const coneMat = new THREE.MeshBasicMaterial({
         color: 0xfef3c7,
         transparent: true,
-        opacity: 0.15,
+        opacity: 0.09,
         side: THREE.DoubleSide,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
       const cone = new THREE.Mesh(coneGeo, coneMat);
       cone.rotation.x = -Math.PI * 0.36;
       cone.position.set(0, 1.45, 3.8);
       tripod.add(cone);
 
-      // Bright ground spotlight pool in front of the tripod
+      // Soft radial spotlight pool in front of the tripod
       const poolMat = new THREE.MeshBasicMaterial({
-        color: 0xfef08a,
+        map: this.textures.softLightPool,
+        color: 0xffeba8,
         transparent: true,
-        opacity: 0.26,
+        opacity: 0.6,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
-      const pool = new THREE.Mesh(poolGeo, poolMat);
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(12.5, 12.5), poolMat);
       pool.rotation.x = -Math.PI / 2;
       pool.position.set(0, 0.06, 5.2);
       tripod.add(pool);
@@ -573,8 +598,8 @@ export class CityEnvironment {
     const powerMult = isBlackout ? 0.35 : 1.0;
 
     for (const sl of this.streetLights) {
-      sl.coneMat.opacity = 0.17 * nightStrength * powerMult;
-      sl.poolMat.opacity = 0.32 * nightStrength * powerMult;
+      sl.coneMat.opacity = 0.095 * nightStrength * powerMult;
+      sl.poolMat.opacity = 0.62 * nightStrength * powerMult;
       sl.bulbMat.color.setHex(isBlackout ? 0xfca5a5 : 0xfef08a);
       if (sl.pointLight) {
         sl.pointLight.intensity = sl.baseIntensity * nightStrength * powerMult;

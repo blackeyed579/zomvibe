@@ -1,24 +1,38 @@
 import * as THREE from 'three';
 
 /**
- * Generates crisp procedural CanvasTextures for PBR materials so ZomVibe
- * has rich surface detail without external image dependencies.
+ * Generates realistic procedural PBR CanvasTextures (diffuse + bump + soft radial light)
+ * so surfaces look gritty, weathered, and organic rather than flat/vectorish.
  */
 export class ProceduralTextures {
   public readonly ground: THREE.CanvasTexture;
+  public readonly asphalt: THREE.CanvasTexture;
+  public readonly asphaltBump: THREE.CanvasTexture;
   public readonly concrete: THREE.CanvasTexture;
+  public readonly concreteBump: THREE.CanvasTexture;
   public readonly solarCell: THREE.CanvasTexture;
   public readonly helipad: THREE.CanvasTexture;
   public readonly container: THREE.CanvasTexture;
   public readonly hazardStripe: THREE.CanvasTexture;
+  public readonly softLightPool: THREE.CanvasTexture;
+  public readonly zombieSkin: THREE.CanvasTexture;
+  public readonly zombieSkinBump: THREE.CanvasTexture;
+  public readonly zombieCloth: THREE.CanvasTexture;
 
   constructor() {
     this.ground = this.createWastelandGround();
-    this.concrete = this.createArmoredConcrete();
+    this.asphalt = this.createAsphaltTexture(false);
+    this.asphaltBump = this.createAsphaltTexture(true);
+    this.concrete = this.createArmoredConcrete(false);
+    this.concreteBump = this.createArmoredConcrete(true);
     this.solarCell = this.createSolarCellTexture();
     this.helipad = this.createHelipadTexture();
     this.container = this.createContainerTexture();
     this.hazardStripe = this.createHazardStripeTexture();
+    this.softLightPool = this.createSoftLightPoolTexture();
+    this.zombieSkin = this.createZombieSkinTexture(false);
+    this.zombieSkinBump = this.createZombieSkinTexture(true);
+    this.zombieCloth = this.createZombieClothTexture();
   }
 
   private createWastelandGround(): THREE.CanvasTexture {
@@ -28,30 +42,81 @@ export class ProceduralTextures {
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#141a24';
+    ctx.fillStyle = '#242a33';
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle rocky soil speckles & grit
-    for (let i = 0; i < 6500; i++) {
+    // Organic dirt/grass/gravel mottling
+    for (let i = 0; i < 900; i++) {
       const x = Math.random() * size;
       const y = Math.random() * size;
-      const r = Math.random() * 2.2 + 0.5;
-      const shade = Math.random() > 0.5 ? 'rgba(42, 54, 72, 0.35)' : 'rgba(8, 12, 18, 0.45)';
-      ctx.fillStyle = shade;
-      ctx.fillRect(x, y, r, r);
+      const r = Math.random() * 18 + 4;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      const col =
+        Math.random() > 0.6
+          ? 'rgba(32, 44, 34, 0.25)'
+          : Math.random() > 0.5
+          ? 'rgba(52, 48, 44, 0.24)'
+          : 'rgba(14, 18, 24, 0.3)';
+      g.addColorStop(0, col);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Subtle cracked earth lines
-    ctx.strokeStyle = 'rgba(7, 10, 16, 0.45)';
-    ctx.lineWidth = 1.2;
-    for (let i = 0; i < 45; i++) {
+    // Fine mineral grit
+    for (let i = 0; i < 8000; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      ctx.fillStyle =
+        Math.random() > 0.5 ? 'rgba(140, 148, 160, 0.14)' : 'rgba(6, 9, 14, 0.35)';
+      ctx.fillRect(x, y, 1.5, 1.5);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(16, 16);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createAsphaltTexture(isBump: boolean): THREE.CanvasTexture {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = isBump ? '#808080' : '#232830';
+    ctx.fillRect(0, 0, size, size);
+
+    // Aggregate stone speckle
+    for (let i = 0; i < 16000; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const v = Math.random();
+      if (isBump) {
+        const g = Math.floor(90 + v * 90);
+        ctx.fillStyle = `rgb(${g},${g},${g})`;
+      } else {
+        ctx.fillStyle = v > 0.5 ? 'rgba(95, 102, 115, 0.25)' : 'rgba(10, 12, 16, 0.42)';
+      }
+      ctx.fillRect(x, y, 1.8, 1.8);
+    }
+
+    // Weathered tar cracks
+    ctx.strokeStyle = isBump ? '#252525' : 'rgba(8, 10, 14, 0.65)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 18; i++) {
       ctx.beginPath();
       let x = Math.random() * size;
       let y = Math.random() * size;
       ctx.moveTo(x, y);
-      for (let s = 0; s < 4; s++) {
-        x += (Math.random() - 0.5) * 48;
-        y += (Math.random() - 0.5) * 48;
+      for (let s = 0; s < 5; s++) {
+        x += (Math.random() - 0.5) * 65;
+        y += (Math.random() - 0.5) * 65;
         ctx.lineTo(x, y);
       }
       ctx.stroke();
@@ -60,33 +125,33 @@ export class ProceduralTextures {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(14, 14);
-    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.repeat.set(2, 14);
+    if (!isBump) tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
-  private createArmoredConcrete(): THREE.CanvasTexture {
+  private createArmoredConcrete(isBump: boolean): THREE.CanvasTexture {
     const size = 256;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#253143';
+    ctx.fillStyle = isBump ? '#808080' : '#3a4350';
     ctx.fillRect(0, 0, size, size);
 
-    // Brushed metallic/concrete noise
-    for (let i = 0; i < 2400; i++) {
+    for (let i = 0; i < 3800; i++) {
       const x = Math.random() * size;
       const y = Math.random() * size;
-      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.08)';
+      ctx.fillStyle =
+        Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.14)';
       ctx.fillRect(x, y, 2, 2);
     }
 
-    // Industrial panel seams
-    ctx.strokeStyle = 'rgba(9, 14, 23, 0.65)';
+    // Weathered concrete seam lines & grime
+    ctx.strokeStyle = isBump ? '#303030' : 'rgba(12, 16, 22, 0.55)';
     ctx.lineWidth = 2;
-    ctx.strokeRect(4, 4, size - 8, size - 8);
+    ctx.strokeRect(3, 3, size - 6, size - 6);
     ctx.beginPath();
     ctx.moveTo(0, size / 2);
     ctx.lineTo(size, size / 2);
@@ -94,22 +159,11 @@ export class ProceduralTextures {
     ctx.lineTo(size / 2, size);
     ctx.stroke();
 
-    // Corner rivets
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
-    const pts = [14, size / 2 - 10, size / 2 + 10, size - 14];
-    for (const px of pts) {
-      for (const py of pts) {
-        ctx.beginPath();
-        ctx.arc(px, py, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(3, 3);
-    tex.colorSpace = THREE.SRGBColorSpace;
+    if (!isBump) tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
@@ -120,45 +174,30 @@ export class ProceduralTextures {
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    // Deep photovoltaic silicon blue gradient
     const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, '#072a54');
-    grad.addColorStop(0.5, '#0c4a8a');
-    grad.addColorStop(1, '#062447');
+    grad.addColorStop(0, '#072244');
+    grad.addColorStop(0.5, '#0e4278');
+    grad.addColorStop(1, '#061c38');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Monocrystalline cell grid (6x4)
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
     ctx.lineWidth = 2;
-    const cols = 6;
-    const rows = 4;
-    for (let c = 1; c < cols; c++) {
-      const x = (c / cols) * size;
+    for (let c = 1; c < 6; c++) {
+      const x = (c / 6) * size;
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, size);
       ctx.stroke();
     }
-    for (let r = 1; r < rows; r++) {
-      const y = (r / rows) * size;
+    for (let r = 1; r < 4; r++) {
+      const y = (r / 4) * size;
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(size, y);
       ctx.stroke();
     }
 
-    // Fine silver collector fingers
-    ctx.strokeStyle = 'rgba(224, 242, 254, 0.16)';
-    ctx.lineWidth = 1;
-    for (let y = 8; y < size; y += 8) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(size, y);
-      ctx.stroke();
-    }
-
-    // Metallic border frame
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 8;
     ctx.strokeRect(4, 4, size - 8, size - 8);
@@ -175,14 +214,19 @@ export class ProceduralTextures {
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#1d2430';
     ctx.fillRect(0, 0, size, size);
+
+    // Worn concrete speckle
+    for (let i = 0; i < 4000; i++) {
+      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.12)';
+      ctx.fillRect(Math.random() * size, Math.random() * size, 2, 2);
+    }
 
     const cx = size / 2;
     const cy = size / 2;
 
-    // Outer dashed tactical ring
-    ctx.strokeStyle = '#f59e0b';
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
     ctx.lineWidth = 14;
     ctx.setLineDash([28, 18]);
     ctx.beginPath();
@@ -190,24 +234,16 @@ export class ProceduralTextures {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Inner glowing cyan landing circle
-    ctx.strokeStyle = '#38bdf8';
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.8)';
     ctx.lineWidth = 10;
     ctx.beginPath();
     ctx.arc(cx, cy, 174, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Bold "H" Helipad Icon
-    ctx.fillStyle = '#38bdf8';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
     ctx.fillRect(cx - 72, cy - 86, 28, 172);
     ctx.fillRect(cx + 44, cy - 86, 28, 172);
     ctx.fillRect(cx - 72, cy - 14, 144, 28);
-
-    // Subtle label
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.7)';
-    ctx.font = 'bold 26px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('DROPSHIP PAD 01', cx, cy + 135);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -221,19 +257,17 @@ export class ProceduralTextures {
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#111827';
+    ctx.fillStyle = '#1b222c';
     ctx.fillRect(0, 0, size, size);
 
-    // Vertical corrugated steel ribs
     for (let x = 0; x < size; x += 16) {
-      ctx.fillStyle = '#1f2937';
+      ctx.fillStyle = '#27313f';
       ctx.fillRect(x, 0, 7, size);
-      ctx.fillStyle = '#0b101b';
+      ctx.fillStyle = '#11161e';
       ctx.fillRect(x + 7, 0, 3, size);
     }
 
-    // Amber Bitcoin Mining Stripe across upper third
-    ctx.fillStyle = '#f59e0b';
+    ctx.fillStyle = '#d97706';
     ctx.fillRect(0, 36, size, 24);
     ctx.fillStyle = '#090d16';
     ctx.font = 'bold 16px monospace';
@@ -251,10 +285,10 @@ export class ProceduralTextures {
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#f59e0b';
+    ctx.fillStyle = '#ca8a04';
     ctx.fillRect(0, 0, size, size);
 
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#18181b';
     for (let i = -size; i < size * 2; i += 32) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
@@ -269,6 +303,125 @@ export class ProceduralTextures {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(6, 1);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  /** Smooth radial light falloff texture so streetlamp ground pools look realistically soft */
+  private createSoftLightPoolTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(255, 241, 185, 0.92)');
+    grad.addColorStop(0.32, 'rgba(253, 214, 118, 0.45)');
+    grad.addColorStop(0.68, 'rgba(245, 178, 72, 0.14)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  /** Mottled decaying flesh & bruised veins texture for realistic organic zombies */
+  private createZombieSkinTexture(isBump: boolean): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = isBump ? '#808080' : '#8b957c';
+    ctx.fillRect(0, 0, size, size);
+
+    // Mottled pallor, bruising & wound patches
+    for (let i = 0; i < 320; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const r = Math.random() * 18 + 5;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      if (isBump) {
+        const shade = Math.random() > 0.5 ? 'rgba(200,200,200,0.35)' : 'rgba(50,50,50,0.4)';
+        g.addColorStop(0, shade);
+      } else {
+        const roll = Math.random();
+        const col =
+          roll > 0.82
+            ? 'rgba(110, 22, 22, 0.48)' // dried blood / laceration
+            : roll > 0.45
+            ? 'rgba(72, 82, 68, 0.35)' // necrotic pallor
+            : 'rgba(148, 154, 128, 0.28)';
+        g.addColorStop(0, col);
+      }
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle dark veins
+    ctx.strokeStyle = isBump ? 'rgba(40,40,40,0.5)' : 'rgba(42, 26, 36, 0.42)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 24; i++) {
+      ctx.beginPath();
+      let x = Math.random() * size;
+      let y = Math.random() * size;
+      ctx.moveTo(x, y);
+      for (let s = 0; s < 4; s++) {
+        x += (Math.random() - 0.5) * 32;
+        y += (Math.random() - 0.5) * 32;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    if (!isBump) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  /** Grimy tattered fabric with blood splatters for zombie clothing */
+  private createZombieClothTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#4b5563';
+    ctx.fillRect(0, 0, size, size);
+
+    // Woven fabric grain
+    for (let y = 0; y < size; y += 3) {
+      ctx.fillStyle = y % 6 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
+      ctx.fillRect(0, y, size, 1);
+    }
+
+    // Grime & dried bloodstains
+    for (let i = 0; i < 95; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const r = Math.random() * 20 + 6;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(
+        0,
+        Math.random() > 0.65 ? 'rgba(98, 16, 16, 0.55)' : 'rgba(20, 22, 26, 0.45)'
+      );
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }

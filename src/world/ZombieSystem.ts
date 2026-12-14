@@ -9,12 +9,16 @@ export interface ZombieEntity {
   id: number;
   kind: ZombieKind;
   group: THREE.Group;
-  bodyMesh: THREE.Mesh;
-  jawMesh: THREE.Object3D;
-  leftArm: THREE.Object3D;
-  rightArm: THREE.Object3D;
-  leftLeg: THREE.Object3D;
-  rightLeg: THREE.Object3D;
+  upperBody: THREE.Group;
+  torsoMesh: THREE.Mesh;
+  headGroup: THREE.Group;
+  jawGroup: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  leftKnee: THREE.Group;
+  rightKnee: THREE.Group;
   hpBarFill: THREE.Mesh;
   hp: number;
   maxHp: number;
@@ -23,8 +27,39 @@ export interface ZombieEntity {
   btcReward: number;
   scoreValue: number;
   walkPhase: number;
+  limpBias: number;
   hitFlashTimer: number;
 }
+
+// Shared organic geometries for smooth 60fps rendering even during huge swarms
+const GEO = {
+  pelvis: new THREE.SphereGeometry(0.27, 10, 8),
+  abdomen: new THREE.CylinderGeometry(0.24, 0.21, 0.42, 10),
+  chest: new THREE.SphereGeometry(0.35, 12, 10),
+  shoulder: new THREE.SphereGeometry(0.14, 8, 8),
+  neck: new THREE.CylinderGeometry(0.095, 0.12, 0.24, 8),
+  cranium: new THREE.SphereGeometry(0.22, 12, 10),
+  jaw: new THREE.SphereGeometry(0.16, 10, 8),
+  eyeSocket: new THREE.SphereGeometry(0.055, 8, 6),
+  iris: new THREE.SphereGeometry(0.028, 6, 6),
+  nose: new THREE.ConeGeometry(0.035, 0.09, 5),
+  upperArm: new THREE.CapsuleGeometry(0.075, 0.34, 4, 8),
+  foreArm: new THREE.CapsuleGeometry(0.062, 0.34, 4, 8),
+  hand: new THREE.SphereGeometry(0.072, 7, 6),
+  finger: new THREE.CapsuleGeometry(0.016, 0.08, 3, 5),
+  thigh: new THREE.CapsuleGeometry(0.105, 0.36, 4, 8),
+  knee: new THREE.SphereGeometry(0.09, 7, 6),
+  calf: new THREE.CapsuleGeometry(0.082, 0.38, 4, 8),
+  boot: new THREE.CapsuleGeometry(0.08, 0.14, 4, 7),
+  pustule: new THREE.SphereGeometry(0.14, 8, 8),
+  shadowDisc: new THREE.CircleGeometry(0.68, 16),
+  hpBg: new THREE.PlaneGeometry(0.92, 0.1),
+  hpFill: new THREE.PlaneGeometry(0.88, 0.065),
+};
+
+// Varied realistic worn civilian/jumpsuit shirt palettes for walkers
+const WALKER_SHIRTS = [0x9a4a24, 0x3b4d3b, 0x3b4a62, 0x5c5346, 0x6e2c2c, 0x475569];
+const WALKER_PANTS = [0x263142, 0x2d2a26, 0x1e293b, 0x3a3228];
 
 export class ZombieSystem {
   private sceneManager: SceneManager;
@@ -121,269 +156,308 @@ export class ZombieSystem {
 
     const group = new THREE.Group();
     const scale =
-      kind === 'brute' ? 1.52 : kind === 'spitter' ? 1.12 : kind === 'runner' ? 0.94 : 1.05;
+      kind === 'brute'
+        ? 1.56
+        : kind === 'spitter'
+        ? 1.12
+        : kind === 'runner'
+        ? 0.96
+        : 1.04 + (Math.random() - 0.5) * 0.12;
     group.scale.setScalar(scale);
 
-    // Materials (with subtle bio-emissive glow so zombies stay clearly visible at night)
-    const torsoColor =
-      kind === 'brute'
-        ? 0x6b1d7a
-        : kind === 'spitter'
-        ? 0x164e63
-        : kind === 'runner'
-        ? 0x334155
-        : 0x4d7c0f;
-    const skinColor =
-      kind === 'brute'
-        ? 0xdc2626
-        : kind === 'spitter'
-        ? 0x22d3ee
-        : kind === 'runner'
-        ? 0xa3e635
-        : 0x84cc16;
+    const tex = this.sceneManager.textures;
 
-    const torsoMat = new THREE.MeshStandardMaterial({
-      color: torsoColor,
-      roughness: 0.72,
-      emissive: torsoColor,
-      emissiveIntensity: 0.22,
-    });
+    // Realistic PBR skin & tattered clothing materials
+    const skinTint =
+      kind === 'brute'
+        ? 0x9e746b
+        : kind === 'spitter'
+        ? 0x8ea88f
+        : kind === 'runner'
+        ? 0xb08b7e
+        : 0x9aa48a;
+
+    const shirtTint =
+      kind === 'brute'
+        ? 0x2c333d
+        : kind === 'spitter'
+        ? 0xc9a227 // weathered yellow hazmat suit
+        : kind === 'runner'
+        ? 0x7f1d1d
+        : WALKER_SHIRTS[Math.floor(Math.random() * WALKER_SHIRTS.length)];
+
+    const pantsTint =
+      kind === 'spitter'
+        ? 0x8a6d18
+        : WALKER_PANTS[Math.floor(Math.random() * WALKER_PANTS.length)];
+
     const skinMat = new THREE.MeshStandardMaterial({
-      color: skinColor,
-      roughness: 0.6,
-      emissive: skinColor,
-      emissiveIntensity: 0.34,
+      map: tex.zombieSkin,
+      bumpMap: tex.zombieSkinBump,
+      bumpScale: 0.04,
+      color: skinTint,
+      roughness: 0.68,
+      metalness: 0.04,
+      emissive: skinTint,
+      emissiveIntensity: 0.08,
     });
-    const boneMat = new THREE.MeshStandardMaterial({
-      color: 0xe7e5e4,
-      roughness: 0.45,
-      emissive: 0xa8a29e,
-      emissiveIntensity: 0.15,
+
+    const shirtMat = new THREE.MeshStandardMaterial({
+      map: tex.zombieCloth,
+      color: shirtTint,
+      roughness: 0.88,
+      metalness: 0.02,
     });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
 
-    // 1. Multi-Segment Articulated Legs (Thigh + Knee + Boot)
-    const buildLeg = (xOffset: number): THREE.Group => {
-      const legRoot = new THREE.Group();
-      legRoot.position.set(xOffset, 0.78, 0);
+    const pantsMat = new THREE.MeshStandardMaterial({
+      map: tex.zombieCloth,
+      color: pantsTint,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
 
-      const thighGeo = new THREE.BoxGeometry(0.25, 0.42, 0.27);
-      const thigh = new THREE.Mesh(thighGeo, torsoMat);
-      thigh.position.y = -0.21;
+    const darkSocketMat = new THREE.MeshStandardMaterial({ color: 0x160c0c, roughness: 0.95 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.85 });
+    const eyeHex =
+      kind === 'spitter' ? 0x67e8f9 : kind === 'brute' ? 0xfb923c : 0xfde047;
+    const irisMat = new THREE.MeshBasicMaterial({ color: eyeHex });
+
+    // Soft realistic contact shadow disc on ground (replaces vector neon ring!)
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x05070a,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+    });
+    const shadow = new THREE.Mesh(GEO.shadowDisc, shadowMat);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.03;
+    group.add(shadow);
+
+    // 1. Sculpted Pelvis & Two-Segment Articulated Organic Legs
+    const pelvis = new THREE.Mesh(GEO.pelvis, pantsMat);
+    pelvis.scale.set(1.15, 0.72, 0.82);
+    pelvis.position.y = 0.96;
+    pelvis.castShadow = true;
+    group.add(pelvis);
+
+    const buildOrganicLeg = (xOffset: number) => {
+      const hipRoot = new THREE.Group();
+      hipRoot.position.set(xOffset, 0.92, 0);
+
+      const thigh = new THREE.Mesh(GEO.thigh, pantsMat);
+      thigh.position.y = -0.23;
       thigh.castShadow = true;
-      legRoot.add(thigh);
+      hipRoot.add(thigh);
 
-      const shinGeo = new THREE.BoxGeometry(0.21, 0.36, 0.23);
-      const shin = new THREE.Mesh(shinGeo, skinMat);
-      shin.position.set(0, -0.54, -0.02);
-      legRoot.add(shin);
+      const kneePivot = new THREE.Group();
+      kneePivot.position.set(0, -0.46, 0);
+      hipRoot.add(kneePivot);
 
-      const bootGeo = new THREE.BoxGeometry(0.26, 0.14, 0.36);
-      const boot = new THREE.Mesh(bootGeo, bootMat);
-      boot.position.set(0, -0.72, 0.05);
-      legRoot.add(boot);
+      const kneeCap = new THREE.Mesh(GEO.knee, pantsMat);
+      kneePivot.add(kneeCap);
 
-      return legRoot;
+      const calf = new THREE.Mesh(GEO.calf, pantsMat);
+      calf.position.y = -0.22;
+      calf.castShadow = true;
+      kneePivot.add(calf);
+
+      const boot = new THREE.Mesh(GEO.boot, bootMat);
+      boot.rotation.x = Math.PI / 2;
+      boot.position.set(0, -0.44, 0.06);
+      kneePivot.add(boot);
+
+      return { hipRoot, kneePivot };
     };
 
-    const leftLeg = buildLeg(-0.22);
-    const rightLeg = buildLeg(0.22);
-    group.add(leftLeg, rightLeg);
+    const legL = buildOrganicLeg(-0.16);
+    const legR = buildOrganicLeg(0.16);
+    group.add(legL.hipRoot, legR.hipRoot);
 
-    // 2. Sculpted Ribcage & Torso + Exposed Bio-Core
-    const bodyWidth = kind === 'brute' ? 0.98 : 0.74;
-    const bodyDepth = kind === 'brute' ? 0.6 : 0.44;
-    const bodyGeo = new THREE.BoxGeometry(bodyWidth, 1.05, bodyDepth);
-    const bodyMesh = new THREE.Mesh(bodyGeo, torsoMat);
-    bodyMesh.position.y = 1.28;
-    bodyMesh.castShadow = true;
-    if (kind === 'runner') {
-      bodyMesh.rotation.x = 0.28;
+    // 2. Hunched Organic Upper Body (Waist -> Sculpted Ribcage/Chest -> Neck -> Skull)
+    const upperBody = new THREE.Group();
+    upperBody.position.set(0, 1.0, 0);
+    // Authentic zombie forward hunch
+    upperBody.rotation.x = kind === 'runner' ? 0.36 : kind === 'brute' ? 0.24 : 0.16;
+    group.add(upperBody);
+
+    const abdomen = new THREE.Mesh(GEO.abdomen, shirtMat);
+    abdomen.position.y = 0.2;
+    abdomen.scale.set(kind === 'brute' ? 1.32 : 1.0, 1.0, kind === 'spitter' ? 1.35 : 0.88);
+    abdomen.castShadow = true;
+    upperBody.add(abdomen);
+
+    const chest = new THREE.Mesh(GEO.chest, shirtMat);
+    chest.position.set(0, 0.54, 0.02);
+    chest.scale.set(
+      kind === 'brute' ? 1.42 : 1.08,
+      1.06,
+      kind === 'brute' ? 1.05 : 0.78
+    );
+    chest.castShadow = true;
+    upperBody.add(chest);
+
+    // Subtle bloody laceration patch on chest
+    const woundMat = new THREE.MeshStandardMaterial({
+      color: 0x6b1111,
+      roughness: 0.35,
+      metalness: 0.08,
+    });
+    const wound = new THREE.Mesh(GEO.eyeSocket, woundMat);
+    wound.scale.set(2.4, 2.8, 0.6);
+    wound.position.set(0.06, 0.52, 0.26);
+    upperBody.add(wound);
+
+    // 3. Craning Neck & Sculpted Humanoid Zombie Head
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.88, 0.08);
+    upperBody.add(headGroup);
+
+    const neck = new THREE.Mesh(GEO.neck, skinMat);
+    neck.position.set(0, 0.06, 0.02);
+    neck.rotation.x = 0.22;
+    headGroup.add(neck);
+
+    const cranium = new THREE.Mesh(GEO.cranium, skinMat);
+    cranium.scale.set(0.88, 1.08, 0.98);
+    cranium.position.set(0, 0.26, 0.06);
+    cranium.castShadow = true;
+    headGroup.add(cranium);
+
+    // Sunken dark orbital eye sockets + eerie pinprick glowing irises
+    for (const ex of [-0.075, 0.075]) {
+      const socket = new THREE.Mesh(GEO.eyeSocket, darkSocketMat);
+      socket.scale.set(1.0, 0.8, 0.6);
+      socket.position.set(ex, 0.27, 0.24);
+      headGroup.add(socket);
+
+      const iris = new THREE.Mesh(GEO.iris, irisMat);
+      iris.position.set(ex, 0.27, 0.268);
+      headGroup.add(iris);
     }
-    group.add(bodyMesh);
 
-    // Exposed Ribcage Slats & Glowing Chest Bio-Heart
-    const coreColor =
-      kind === 'brute'
-        ? 0xf97316
-        : kind === 'spitter'
-        ? 0x22d3ee
-        : kind === 'runner'
-        ? 0xa3e635
-        : 0xef4444;
-    const coreMat = new THREE.MeshBasicMaterial({ color: coreColor });
-    const heartGeo = new THREE.BoxGeometry(bodyWidth * 0.45, 0.45, 0.06);
-    const heart = new THREE.Mesh(heartGeo, coreMat);
-    heart.position.set(0, 0.08, bodyDepth * 0.5 + 0.01);
-    bodyMesh.add(heart);
+    // Sculpted Nose Bridge
+    const nose = new THREE.Mesh(GEO.nose, skinMat);
+    nose.rotation.x = Math.PI * 0.42;
+    nose.position.set(0, 0.23, 0.27);
+    headGroup.add(nose);
 
-    const ribGeo = new THREE.BoxGeometry(bodyWidth * 0.78, 0.06, 0.08);
-    for (const rY of [-0.12, 0.04, 0.2]) {
-      const rib = new THREE.Mesh(ribGeo, boneMat);
-      rib.position.set(0, rY, bodyDepth * 0.5 + 0.02);
-      bodyMesh.add(rib);
-    }
-
-    // 3. Detailed Cranium, Brow Ridge, Glowing Eye Sockets & Snapping Lower Jaw
-    const headRoot = new THREE.Group();
-    headRoot.position.set(0, 2.02, kind === 'runner' ? 0.16 : 0.04);
-    group.add(headRoot);
-
-    const skullGeo = new THREE.BoxGeometry(0.48, 0.38, 0.48);
-    const skull = new THREE.Mesh(skullGeo, skinMat);
-    skull.position.y = 0.08;
-    skull.castShadow = true;
-    headRoot.add(skull);
-
-    // Heavy Brow Ridge
-    const browGeo = new THREE.BoxGeometry(0.52, 0.09, 0.14);
-    const brow = new THREE.Mesh(browGeo, torsoMat);
-    brow.position.set(0, 0.15, 0.22);
-    headRoot.add(brow);
-
-    // Dual Glowing Eyes
-    const eyeGeo = new THREE.BoxGeometry(0.13, 0.08, 0.06);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: coreColor });
-    for (const ex of [-0.12, 0.12]) {
-      const eye = new THREE.Mesh(eyeGeo, eyeMat);
-      eye.position.set(ex, 0.07, 0.24);
-      headRoot.add(eye);
-    }
-
-    // Articulated Snapping Lower Jaw with Teeth
+    // Articulated Hanging Lower Jaw with Dark Mouth Cavity
     const jawGroup = new THREE.Group();
-    jawGroup.position.set(0, -0.08, 0.05);
-    const jawGeo = new THREE.BoxGeometry(0.42, 0.12, 0.44);
-    const jaw = new THREE.Mesh(jawGeo, skinMat);
-    jaw.position.z = 0.05;
-    jawGroup.add(jaw);
+    jawGroup.position.set(0, 0.14, 0.1);
+    const jawMesh = new THREE.Mesh(GEO.jaw, skinMat);
+    jawMesh.scale.set(0.84, 0.58, 0.95);
+    jawMesh.position.set(0, -0.02, 0.05);
+    jawGroup.add(jawMesh);
 
-    const teethGeo = new THREE.BoxGeometry(0.34, 0.06, 0.05);
-    const teeth = new THREE.Mesh(teethGeo, boneMat);
-    teeth.position.set(0, 0.07, 0.23);
-    jawGroup.add(teeth);
-    headRoot.add(jawGroup);
+    const mouthCav = new THREE.Mesh(GEO.eyeSocket, darkSocketMat);
+    mouthCav.scale.set(1.5, 0.75, 0.7);
+    mouthCav.position.set(0, 0.02, 0.14);
+    jawGroup.add(mouthCav);
+    headGroup.add(jawGroup);
 
-    // 4. Multi-Segment Articulated Arms (Shoulder + Forearm + Claws)
-    const buildArm = (xOffset: number): THREE.Group => {
+    // 4. Sculpted Organic Arms (Deltoid + Upper Arm + Bent Elbow + Forearm + Reaching Hand)
+    const buildOrganicArm = (side: -1 | 1): THREE.Group => {
+      const shoulderX = (kind === 'brute' ? 0.54 : 0.39) * side;
       const armRoot = new THREE.Group();
-      armRoot.position.set(xOffset, 1.65, 0);
+      armRoot.position.set(shoulderX, 0.72, 0.03);
 
-      const upperGeo = new THREE.BoxGeometry(0.22, 0.22, 0.45);
-      const upper = new THREE.Mesh(upperGeo, torsoMat);
-      upper.position.set(0, -0.04, 0.18);
-      upper.castShadow = true;
-      armRoot.add(upper);
+      const deltoid = new THREE.Mesh(GEO.shoulder, shirtMat);
+      deltoid.scale.setScalar(kind === 'brute' ? 1.45 : 1.0);
+      armRoot.add(deltoid);
 
-      const foreGeo = new THREE.BoxGeometry(0.19, 0.19, 0.48);
-      const fore = new THREE.Mesh(foreGeo, skinMat);
-      fore.position.set(0, -0.02, 0.56);
-      fore.castShadow = true;
-      armRoot.add(fore);
+      // Upper arm angled forward in shambling reach
+      const upperArm = new THREE.Mesh(GEO.upperArm, shirtMat);
+      upperArm.rotation.x = -Math.PI * 0.32;
+      upperArm.position.set(0, -0.14, 0.18);
+      upperArm.castShadow = true;
+      armRoot.add(upperArm);
 
-      // Sharp Bone Claws at fingertips
-      const clawGeo = new THREE.ConeGeometry(0.05, 0.22, 4);
-      clawGeo.rotateX(Math.PI / 2);
-      for (const cx of [-0.05, 0.05]) {
-        const claw = new THREE.Mesh(clawGeo, boneMat);
-        claw.position.set(cx, -0.02, 0.86);
-        armRoot.add(claw);
-      }
+      // Bent forearm & bare decayed skin reaching forward
+      const foreArm = new THREE.Mesh(GEO.foreArm, skinMat);
+      foreArm.rotation.x = -Math.PI * 0.46;
+      foreArm.position.set(side * -0.03, -0.22, 0.52);
+      foreArm.castShadow = true;
+      armRoot.add(foreArm);
 
-      if (kind === 'runner') {
-        // Forearm scythe blade for Runners
-        const bladeGeo = new THREE.BoxGeometry(0.04, 0.14, 0.55);
-        const blade = new THREE.Mesh(bladeGeo, coreMat);
-        blade.position.set(xOffset > 0 ? 0.11 : -0.11, -0.08, 0.62);
-        armRoot.add(blade);
+      // Organic Hand & 3 Splayed Fingers
+      const hand = new THREE.Mesh(GEO.hand, skinMat);
+      hand.scale.set(0.9, 0.65, 1.15);
+      hand.position.set(side * -0.04, -0.22, 0.76);
+      armRoot.add(hand);
+
+      for (const fOff of [-0.04, 0, 0.04]) {
+        const finger = new THREE.Mesh(GEO.finger, skinMat);
+        finger.rotation.x = Math.PI * 0.45;
+        finger.position.set(side * -0.04 + fOff, -0.23, 0.85);
+        armRoot.add(finger);
       }
 
       return armRoot;
     };
 
-    const armX = kind === 'brute' ? 0.62 : 0.48;
-    const leftArm = buildArm(-armX);
-    const rightArm = buildArm(armX);
-    group.add(leftArm, rightArm);
+    const leftArm = buildOrganicArm(-1);
+    const rightArm = buildOrganicArm(1);
+    // Asymmetric undead posture
+    leftArm.rotation.x = -0.18;
+    rightArm.rotation.x = 0.08;
+    upperBody.add(leftArm, rightArm);
 
-    // 5. Special Archetype Equipment & Mutation Meshes
-    if (kind === 'brute') {
-      const armorMat = new THREE.MeshStandardMaterial({
-        color: 0x334155,
-        metalness: 0.78,
-        roughness: 0.3,
+    // 5. Realistic Archetype Details
+    if (kind === 'spitter') {
+      // Translucent glowing toxic bile pustules on shoulders & upper back
+      const bileMat = new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        emissive: 0x06b6d4,
+        emissiveIntensity: 0.75,
+        roughness: 0.2,
       });
-      const pauldronGeo = new THREE.BoxGeometry(0.42, 0.38, 0.58);
-      const pL = new THREE.Mesh(pauldronGeo, armorMat);
-      pL.position.set(-0.65, 1.75, 0);
-      const pR = new THREE.Mesh(pauldronGeo, armorMat);
-      pR.position.set(0.65, 1.75, 0);
-
-      // Shoulder Hazard Spikes
-      const spikeGeo = new THREE.ConeGeometry(0.1, 0.35, 6);
-      const sL = new THREE.Mesh(spikeGeo, boneMat);
-      sL.position.set(-0.65, 2.08, 0);
-      const sR = new THREE.Mesh(spikeGeo, boneMat);
-      sR.position.set(0.65, 2.08, 0);
-      group.add(pL, pR, sL, sR);
-    } else if (kind === 'runner') {
-      const spikeGeo = new THREE.ConeGeometry(0.09, 0.36, 4);
-      for (let s = 0; s < 4; s++) {
-        const spike = new THREE.Mesh(spikeGeo, coreMat);
-        spike.rotation.x = -Math.PI * 0.38;
-        spike.position.set(0, 1.05 + s * 0.22, -0.26);
-        group.add(spike);
+      for (const [px, py, pz, s] of [
+        [-0.22, 0.72, -0.18, 1.1],
+        [0.2, 0.66, -0.2, 1.35],
+        [0.02, 0.54, -0.25, 1.0],
+      ]) {
+        const sac = new THREE.Mesh(GEO.pustule, bileMat);
+        sac.position.set(px, py, pz);
+        sac.scale.setScalar(s);
+        upperBody.add(sac);
       }
-    } else if (kind === 'spitter') {
-      // Twin Pressurized Cyan Bio-Tanks on Back
-      const tankGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.72, 10);
-      for (const tx of [-0.18, 0.18]) {
-        const tank = new THREE.Mesh(tankGeo, coreMat);
-        tank.position.set(tx, 1.38, -0.32);
-        group.add(tank);
-      }
-    } else {
-      // Walker: Asymmetric Bio-Pustule on Left Shoulder
-      const pustuleGeo = new THREE.DodecahedronGeometry(0.22, 0);
-      const pustule = new THREE.Mesh(pustuleGeo, coreMat);
-      pustule.position.set(-0.42, 1.78, 0.08);
-      group.add(pustule);
+    } else if (kind === 'brute') {
+      // Heavy jagged concrete/steel scrap club in right hand
+      const rubbleMat = new THREE.MeshStandardMaterial({
+        color: 0x52525b,
+        roughness: 0.85,
+        metalness: 0.25,
+      });
+      const club = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), rubbleMat);
+      club.scale.set(0.8, 0.8, 2.2);
+      club.position.set(0, -0.22, 0.96);
+      rightArm.add(club);
     }
 
-    // Floating HP bar
-    const hpBgGeo = new THREE.PlaneGeometry(0.95, 0.12);
-    const hpBgMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide });
-    const hpBg = new THREE.Mesh(hpBgGeo, hpBgMat);
-    hpBg.position.y = 2.65;
-    group.add(hpBg);
-
-    const hpFillGeo = new THREE.PlaneGeometry(0.91, 0.08);
-    const hpFillMat = new THREE.MeshBasicMaterial({
-      color: coreColor,
-      side: THREE.DoubleSide,
-    });
-    const hpBarFill = new THREE.Mesh(hpFillGeo, hpFillMat);
-    hpBarFill.position.set(0, 2.65, 0.01);
-    group.add(hpBarFill);
-
-    // Glowing Tactical Ground Target Ring under each zombie for crisp night visibility
-    const ringGeo = new THREE.RingGeometry(0.46, 0.58, 16);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: coreColor,
-      side: THREE.DoubleSide,
+    // Subtle slim floating HP bar (only turns bright once damaged)
+    const hpBgMat = new THREE.MeshBasicMaterial({
+      color: 0x090d16,
       transparent: true,
       opacity: 0.7,
+      side: THREE.DoubleSide,
     });
-    const groundRing = new THREE.Mesh(ringGeo, ringMat);
-    groundRing.rotation.x = -Math.PI / 2;
-    groundRing.position.y = 0.06;
-    group.add(groundRing);
+    const hpBg = new THREE.Mesh(GEO.hpBg, hpBgMat);
+    hpBg.position.y = 2.48;
+    group.add(hpBg);
 
-    // Spawn zombies marching down the 4 warm-lit city avenues (85%) so they pass right under
-    // the golden streetlamps & crosswalks instead of clipping through corner city buildings!
+    const hpFillMat = new THREE.MeshBasicMaterial({
+      color: kind === 'brute' ? 0xf97316 : 0xef4444,
+      side: THREE.DoubleSide,
+    });
+    const hpBarFill = new THREE.Mesh(GEO.hpFill, hpFillMat);
+    hpBarFill.position.set(0, 2.48, 0.01);
+    group.add(hpBarFill);
+
+    // Spawn zombies marching down the 4 warm-lit city avenues
     const lane = Math.floor(Math.random() * 4);
     const laneAngle = (lane * Math.PI) / 2;
-    const lateralSpread = (Math.random() - 0.5) * 6.2; // stays inside the 7.6m avenue width
+    const lateralSpread = (Math.random() - 0.5) * 6.2;
     const spawnDist = 42 + Math.random() * 14;
     const sx = Math.cos(laneAngle) * spawnDist - Math.sin(laneAngle) * lateralSpread;
     const sz = Math.sin(laneAngle) * spawnDist + Math.cos(laneAngle) * lateralSpread;
@@ -395,12 +469,16 @@ export class ZombieSystem {
       id: this.nextId++,
       kind,
       group,
-      bodyMesh,
-      jawMesh: jawGroup,
+      upperBody,
+      torsoMesh: chest,
+      headGroup,
+      jawGroup,
       leftArm,
       rightArm,
-      leftLeg,
-      rightLeg,
+      leftLeg: legL.hipRoot,
+      rightLeg: legR.hipRoot,
+      leftKnee: legL.kneePivot,
+      rightKnee: legR.kneePivot,
       hpBarFill,
       hp: maxHp,
       maxHp,
@@ -409,6 +487,7 @@ export class ZombieSystem {
       btcReward,
       scoreValue,
       walkPhase: Math.random() * Math.PI * 2,
+      limpBias: Math.random() > 0.5 ? 1 : -1,
       hitFlashTimer: 0,
     });
   }
@@ -416,18 +495,18 @@ export class ZombieSystem {
   public damageZombie(z: ZombieEntity, dmg: number, state: GameState): void {
     z.hp -= dmg;
     z.hitFlashTimer = 0.08;
-    (z.bodyMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0xffffff);
+    (z.torsoMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x991b1b);
 
     const ratio = Math.max(0.01, z.hp / z.maxHp);
     z.hpBarFill.scale.x = ratio;
 
     if (z.hp <= 0) {
       const pos = z.group.position.clone().add(new THREE.Vector3(0, 1.2, 0));
-      const bloodColor = z.kind === 'spitter' ? 0x22d3ee : z.kind === 'brute' ? 0xf97316 : 0x84cc16;
-      this.sceneManager.spawnParticles(pos, bloodColor, z.kind === 'brute' ? 14 : 9);
-      this.sceneManager.spawnShockwave(z.group.position, bloodColor, z.kind === 'brute' ? 3.2 : 1.7);
+      const bloodColor = z.kind === 'spitter' ? 0x22d3ee : 0x991b1b;
+      this.sceneManager.spawnParticles(pos, bloodColor, z.kind === 'brute' ? 14 : 8);
       if (z.kind === 'brute') {
-        this.sceneManager.addCameraShake(0.28);
+        this.sceneManager.spawnShockwave(z.group.position, 0xf97316, 2.8);
+        this.sceneManager.addCameraShake(0.26);
       }
       this.sceneManager.scene.remove(z.group);
 
@@ -474,7 +553,7 @@ export class ZombieSystem {
       if (z.hitFlashTimer > 0) {
         z.hitFlashTimer -= dt;
         if (z.hitFlashTimer <= 0) {
-          (z.bodyMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x000000);
+          (z.torsoMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x000000);
         }
       }
 
@@ -485,25 +564,36 @@ export class ZombieSystem {
         z.group.position.x += dirX * z.speed * dt;
         z.group.position.z += dirZ * z.speed * dt;
 
-        // Articulated limb stride + snapping jaw animation
-        z.walkPhase += dt * z.speed * 4.2;
-        const swing = Math.sin(z.walkPhase) * 0.68;
-        z.leftLeg.rotation.x = swing;
-        z.rightLeg.rotation.x = -swing;
-        z.leftArm.rotation.x = -swing * 0.48;
-        z.rightArm.rotation.x = swing * 0.48;
-        z.jawMesh.rotation.x = Math.abs(Math.sin(z.walkPhase * 0.7)) * 0.35;
-        z.bodyMesh.rotation.z = Math.cos(z.walkPhase) * 0.1;
-        z.group.position.y = Math.abs(Math.sin(z.walkPhase)) * 0.12;
+        // Organic asymmetric zombie shamble (bent knees, torso sway, head loll, clawing reach)
+        z.walkPhase += dt * z.speed * 3.9;
+        const s = Math.sin(z.walkPhase);
+        const c = Math.cos(z.walkPhase);
+
+        z.leftLeg.rotation.x = s * 0.62;
+        z.rightLeg.rotation.x = -s * (z.kind === 'walker' ? 0.42 : 0.62); // Walker limp!
+        z.leftKnee.rotation.x = Math.max(0, -c) * 0.72;
+        z.rightKnee.rotation.x = Math.max(0, c) * 0.68;
+
+        z.upperBody.rotation.z = s * 0.11 * z.limpBias;
+        z.headGroup.rotation.z = -s * 0.16 * z.limpBias;
+        z.headGroup.rotation.y = c * 0.14;
+        z.jawGroup.rotation.x = Math.abs(Math.sin(z.walkPhase * 0.6)) * 0.32;
+
+        z.leftArm.rotation.x = -0.18 + s * 0.28;
+        z.rightArm.rotation.x = 0.08 - s * 0.26;
+        z.group.position.y = Math.abs(s) * 0.09;
       } else {
-        // Battering & biting at the octagonal perimeter wall!
-        z.walkPhase += dt * 10.0;
-        const smash = Math.sin(z.walkPhase) * 0.75;
-        z.leftArm.rotation.x = smash;
-        z.rightArm.rotation.x = -smash;
-        z.jawMesh.rotation.x = Math.abs(Math.sin(z.walkPhase * 1.5)) * 0.55;
+        // Feral lunging & tearing at the perimeter wall
+        z.walkPhase += dt * 9.2;
+        const smash = Math.sin(z.walkPhase);
+        z.leftArm.rotation.x = -0.35 + smash * 0.75;
+        z.rightArm.rotation.x = -0.35 - smash * 0.75;
+        z.upperBody.rotation.x = 0.25 + Math.abs(smash) * 0.22;
+        z.jawGroup.rotation.x = 0.2 + Math.abs(smash) * 0.45;
         z.leftLeg.rotation.x = 0;
         z.rightLeg.rotation.x = 0;
+        z.leftKnee.rotation.x = 0.15;
+        z.rightKnee.rotation.x = 0.15;
 
         state.bunkerHp = Math.max(0, state.bunkerHp - z.damagePerSec * dt);
         if (state.bunkerHp <= 0) {
@@ -533,7 +623,6 @@ export class ZombieSystem {
       state.saveHighScores();
 
       if (completedRoundInLvl === GameState.ROUNDS_PER_LEVEL) {
-        // Level Clear Bonus!
         const lvlBonusBtc = Number((0.0200 * completedLvl).toFixed(4));
         state.btcBalance += lvlBonusBtc;
         state.totalBtcMined += lvlBonusBtc;
