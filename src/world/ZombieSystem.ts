@@ -3,13 +3,30 @@ import { GameState } from '../state/GameState';
 import { SceneManager } from './SceneManager';
 import { SoundFX } from '../audio/SoundFX';
 
-export type ZombieKind = 'walker' | 'runner' | 'spitter' | 'brute';
+export type ZombieKind =
+  | 'walker'
+  | 'runner'
+  | 'spitter'
+  | 'sapper'
+  | 'necro'
+  | 'tunneler'
+  | 'brute';
 
 export interface CombatFXLike {
   spawnGroundDecal?(x: number, z: number, kind: 'blood' | 'scorch', scale?: number): void;
   spawnFirePatch?(x: number, z: number, duration?: number): void;
-  spawnLightningArc?(start: THREE.Vector3, end: THREE.Vector3, life?: number): void;
+  spawnLightningArc?(
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    life?: number,
+    outerHex?: number,
+    coreHex?: number
+  ): void;
   spawnEmpArcRing?(origin?: THREE.Vector3): void;
+  spawnAcidGlob?(start: THREE.Vector3, target: THREE.Vector3): void;
+  spawnCryoArc?(start: THREE.Vector3, end: THREE.Vector3): void;
+  spawnOrbitalBeam?(target: THREE.Vector3): void;
+  spawnNecroPulse?(pos: THREE.Vector3): void;
   spawnFloatingText?(worldPos: THREE.Vector3, text: string, colorCss: string, big?: boolean): void;
   getActiveFirePatches?(): ReadonlyArray<{ x: number; z: number; radius: number }>;
 }
@@ -40,6 +57,11 @@ export interface ZombieEntity {
   hitFlashTimer: number;
   stunTimer: number;
   burnTimer: number;
+  slowTimer: number;
+  abilityCooldown: number;
+  burrowTimer: number;
+  hasBurrowed: boolean;
+  bossPhase2: boolean;
   knockbackVel: THREE.Vector3;
   stompCooldown: number;
   baseShirtMat: THREE.MeshStandardMaterial;
@@ -106,6 +128,10 @@ export class ZombieSystem {
   private hitFlashMat: THREE.MeshStandardMaterial;
   private burnMat: THREE.MeshStandardMaterial;
   private stunMat: THREE.MeshStandardMaterial;
+  private cryoSlowMat: THREE.MeshStandardMaterial;
+  private sapperPackMat: THREE.MeshStandardMaterial;
+  private necroOrbMat: THREE.MeshBasicMaterial;
+  private tunnelerShellMat: THREE.MeshStandardMaterial;
   private magmaMat: THREE.MeshStandardMaterial;
   private bileMat: THREE.MeshStandardMaterial;
   private rubbleMat: THREE.MeshStandardMaterial;
@@ -147,13 +173,16 @@ export class ZombieSystem {
         emissiveIntensity: 0.18,
       });
 
-    // Indices 0..5 walkers, 6 runner, 7 spitter, 8 brute, 9 boss
+    // Indices 0..5 walkers, 6 runner, 7 spitter, 8 brute, 9 boss, 10 sapper, 11 necro, 12 tunneler
     this.shirtMats = [
       ...WALKER_SHIRTS.map(makeShirtMat),
       makeShirtMat(0x991b1b),
       makeShirtMat(0xc9a227),
       makeShirtMat(0x2c333d),
       makeShirtMat(0x1c1917),
+      makeShirtMat(0xea580c),
+      makeShirtMat(0x581c87),
+      makeShirtMat(0x78350f),
     ];
 
     const makePantsMat = (tint: number) =>
@@ -227,6 +256,25 @@ export class ZombieSystem {
       emissiveIntensity: 0.78,
       roughness: 0.5,
     });
+    this.cryoSlowMat = new THREE.MeshStandardMaterial({
+      map: tex.zombieCloth,
+      color: 0xbae6fd,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.65,
+      roughness: 0.4,
+    });
+    this.sapperPackMat = new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0xea580c,
+      emissiveIntensity: 1.4,
+      roughness: 0.35,
+    });
+    this.necroOrbMat = new THREE.MeshBasicMaterial({ color: 0xd8b4fe });
+    this.tunnelerShellMat = new THREE.MeshStandardMaterial({
+      color: 0x92400e,
+      roughness: 0.7,
+      metalness: 0.25,
+    });
     this.magmaMat = new THREE.MeshStandardMaterial({
       color: 0xff5500,
       emissive: 0xff4500,
@@ -276,6 +324,7 @@ export class ZombieSystem {
     const count = state.getWaveZombieCount(state.round);
     state.zombiesToSpawn = count;
     state.zombiesRemainingInWave = count;
+    state.activeBoss = null;
     this.spawnTimer = 0.15;
     this.bossSpawnedForWave = false;
     this.sceneManager.getCityEnv().respawnBarrels();
@@ -283,44 +332,63 @@ export class ZombieSystem {
 
     const lvl = state.getCurrentLevel();
     const rInLvl = state.getRoundInLevel();
+    const scen = state.getScenario();
     state.addLog(
-      `🚨 [LV.${lvl} • ROUND ${rInLvl}/3 • ${state.getDifficultyLabel()}] ${count} hostiles inbound!`,
+      `🚨 [${scen.badge} • R${rInLvl}/3 • ${state.getDifficultyLabel()}] ${count} hostiles inbound!`,
       'warn'
     );
   }
 
-  private spawnZombie(state: GameState, forceBoss = false, forcedLane?: number): void {
+  private spawnZombie(
+    state: GameState,
+    forceBoss = false,
+    forcedLane?: number,
+    forcedKind?: ZombieKind,
+    customPos?: { x: number; z: number }
+  ): ZombieEntity {
     const round = state.round;
     const diff = state.difficulty;
+    const scen = state.getScenario();
     const roll = Math.random();
 
-    let kind: ZombieKind = 'walker';
+    let kind: ZombieKind = forcedKind ?? 'walker';
     if (forceBoss) {
       kind = 'brute';
-    } else if (diff === 'ultrahard') {
-      if (roll > 0.42) kind = 'runner';
-      if (roll > 0.68) kind = 'spitter';
-      if (roll > 0.82) kind = 'brute';
-    } else if (diff === 'hard') {
-      if (roll > 0.55) kind = 'runner';
-      if (round >= 2 && roll > 0.74) kind = 'spitter';
-      if (round >= 2 && roll > 0.85) kind = 'brute';
-    } else {
-      if (round >= 2 && roll > 0.68) kind = 'runner';
-      if (round >= 2 && roll > 0.82) kind = 'spitter';
-      if (round >= 3 && roll > 0.9) kind = 'brute';
+    } else if (!forcedKind) {
+      if (round >= 7 && roll > 0.88) kind = 'tunneler';
+      else if (round >= 7 && roll > 0.79) kind = 'necro';
+      else if (round >= 3 && roll > 0.71) kind = 'sapper';
+      else if (diff === 'ultrahard') {
+        if (roll > 0.58) kind = 'brute';
+        else if (roll > 0.44) kind = 'spitter';
+        else if (roll > 0.28) kind = 'runner';
+      } else if (diff === 'hard') {
+        if (round >= 2 && roll > 0.62) kind = 'brute';
+        else if (round >= 2 && roll > 0.48) kind = 'spitter';
+        else if (roll > 0.32) kind = 'runner';
+      } else {
+        if (round >= 3 && roll > 0.62) kind = 'brute';
+        else if (round >= 2 && roll > 0.48) kind = 'spitter';
+        else if (round >= 2 && roll > 0.34) kind = 'runner';
+      }
     }
 
     const diffHpMult = diff === 'ultrahard' ? 1.25 : diff === 'hard' ? 1.12 : 1.0;
-    const diffSpeedMult = diff === 'ultrahard' ? 1.28 : diff === 'hard' ? 1.14 : 1.0;
+    const diffSpeedMult = (diff === 'ultrahard' ? 1.28 : diff === 'hard' ? 1.14 : 1.0) * scen.enemySpeedMult;
 
     const hpScale = (1 + (round - 1) * 0.28) * diffHpMult;
     const maxHp = forceBoss
-      ? 260 * hpScale * 4.2
+      ? 260 * hpScale * 4.6
       : kind === 'brute'
       ? 260 * hpScale
+      : kind === 'necro'
+      ? 165 * hpScale
+      : kind === 'tunneler'
+      ? 135 * hpScale
       : kind === 'spitter'
       ? 115 * hpScale
+      : kind === 'sapper'
+      ? 72 * hpScale
       : kind === 'runner'
       ? 60 * hpScale
       : 90 * hpScale;
@@ -329,6 +397,12 @@ export class ZombieSystem {
       ? 1.56
       : kind === 'runner'
       ? 4.45 + Math.random() * 0.6
+      : kind === 'sapper'
+      ? 3.85 + Math.random() * 0.35
+      : kind === 'tunneler'
+      ? 2.75
+      : kind === 'necro'
+      ? 2.25
       : kind === 'spitter'
       ? 2.85 + Math.random() * 0.35
       : kind === 'brute'
@@ -337,27 +411,46 @@ export class ZombieSystem {
 
     const speed = baseSpeed * diffSpeedMult;
     const damagePerSec = forceBoss
-      ? 68
+      ? 72
       : kind === 'brute'
       ? 40
+      : kind === 'tunneler'
+      ? 34
+      : kind === 'sapper'
+      ? 140
       : kind === 'spitter'
-      ? 28
+      ? 22
+      : kind === 'necro'
+      ? 16
       : kind === 'runner'
       ? 17
       : 22;
-    const btcReward = forceBoss
-      ? 0.015
-      : kind === 'brute'
-      ? 0.0024
-      : kind === 'spitter'
-      ? 0.0015
-      : kind === 'runner'
-      ? 0.0011
-      : 0.0008;
+    const btcReward =
+      (forceBoss
+        ? 0.018
+        : kind === 'brute'
+        ? 0.0024
+        : kind === 'necro'
+        ? 0.0032
+        : kind === 'tunneler'
+        ? 0.0022
+        : kind === 'sapper'
+        ? 0.002
+        : kind === 'spitter'
+        ? 0.0015
+        : kind === 'runner'
+        ? 0.0011
+        : 0.0008) * scen.btcMult;
     const scoreValue = forceBoss
-      ? 1500
+      ? 1800
+      : kind === 'necro'
+      ? 420
       : kind === 'brute'
       ? 350
+      : kind === 'tunneler'
+      ? 280
+      : kind === 'sapper'
+      ? 260
       : kind === 'spitter'
       ? 220
       : kind === 'runner'
@@ -369,6 +462,12 @@ export class ZombieSystem {
       ? 2.55
       : kind === 'brute'
       ? 2.15
+      : kind === 'necro'
+      ? 1.75
+      : kind === 'tunneler'
+      ? 1.52
+      : kind === 'sapper'
+      ? 1.48
       : kind === 'spitter'
       ? 1.1 * 1.58
       : kind === 'runner'
@@ -381,15 +480,21 @@ export class ZombieSystem {
       ? this.skinMats[4]
       : kind === 'brute'
       ? this.skinMats[3]
-      : kind === 'spitter'
+      : kind === 'spitter' || kind === 'necro'
       ? this.skinMats[2]
-      : kind === 'runner'
+      : kind === 'runner' || kind === 'sapper'
       ? this.skinMats[1]
       : this.skinMats[0];
 
     const walkerShirtIdx = Math.floor(Math.random() * WALKER_SHIRTS.length);
     const shirtMat = forceBoss
       ? this.shirtMats[9]
+      : kind === 'sapper'
+      ? this.shirtMats[10]
+      : kind === 'necro'
+      ? this.shirtMats[11]
+      : kind === 'tunneler'
+      ? this.shirtMats[12]
       : kind === 'brute'
       ? this.shirtMats[8]
       : kind === 'spitter'
@@ -501,6 +606,28 @@ export class ZombieSystem {
       sacR.position.set(0.2, 0.62, -0.2);
       sacR.scale.setScalar(1.32);
       upperBody.add(sacL, sacR);
+    } else if (kind === 'sapper') {
+      const pack = new THREE.Mesh(GEO.chest, this.sapperPackMat);
+      pack.position.set(0, 0.52, -0.24);
+      pack.scale.set(0.68, 0.72, 0.52);
+      const fuseOrb = new THREE.Mesh(GEO.pustule, this.magmaMat);
+      fuseOrb.position.set(0, 0.85, 0.2);
+      fuseOrb.scale.setScalar(0.8);
+      upperBody.add(pack, fuseOrb);
+    } else if (kind === 'necro') {
+      const orb = new THREE.Mesh(GEO.pustule, this.necroOrbMat);
+      orb.position.set(0.45, 1.08, 0.15);
+      orb.scale.setScalar(1.05);
+      const crown = new THREE.Mesh(GEO.jaw, this.necroOrbMat);
+      crown.position.set(0, 0.55, 0);
+      crown.scale.set(0.9, 0.55, 0.9);
+      upperBody.add(orb);
+      headGroup.add(crown);
+    } else if (kind === 'tunneler') {
+      const shell = new THREE.Mesh(GEO.club, this.tunnelerShellMat);
+      shell.position.set(0, 0.62, -0.18);
+      shell.scale.set(1.5, 1.3, 1.1);
+      upperBody.add(shell);
     } else if (kind === 'brute') {
       const club = new THREE.Mesh(GEO.club, this.rubbleMat);
       club.scale.set(0.8, 0.8, 2.2);
@@ -537,27 +664,36 @@ export class ZombieSystem {
     hpBarFill.visible = false;
     group.add(hpBarFill);
 
-    // Spawn zombies marching down the 4 warm-lit city avenues
-    const lane = forcedLane !== undefined ? forcedLane : Math.floor(Math.random() * 4);
-    const laneAngle = (lane * Math.PI) / 2;
-    const lateralSpread = forceBoss
-      ? 0
-      : (Math.random() - 0.5) * (forcedLane !== undefined ? 4.8 : 6.2);
-    const spawnDist = forceBoss ? 48 : 42 + Math.random() * 14;
-    const sx = Math.cos(laneAngle) * spawnDist - Math.sin(laneAngle) * lateralSpread;
-    const sz = Math.sin(laneAngle) * spawnDist + Math.cos(laneAngle) * lateralSpread;
+    // Spawn zombies marching down the active scenario lanes (or custom summoner position)
+    let sx = 0;
+    let sz = 0;
+    if (customPos) {
+      sx = customPos.x;
+      sz = customPos.z;
+    } else {
+      const lanes = scen.activeLanes;
+      const lane =
+        forcedLane !== undefined ? forcedLane : lanes[Math.floor(Math.random() * lanes.length)];
+      const laneAngle = (lane * Math.PI) / 2;
+      const lateralSpread = forceBoss
+        ? 0
+        : (Math.random() - 0.5) * (forcedLane !== undefined ? 4.8 : 6.2);
+      const spawnDist = forceBoss ? 48 : 42 + Math.random() * 14;
+      sx = Math.cos(laneAngle) * spawnDist - Math.sin(laneAngle) * lateralSpread;
+      sz = Math.sin(laneAngle) * spawnDist + Math.cos(laneAngle) * lateralSpread;
+    }
     group.position.set(sx, 0, sz);
     group.lookAt(0, 0, 0);
 
     if (forceBoss) {
       this.sceneManager.addCameraShake(0.42);
-      state.addLog('🔥 ALPHA BOSS BRUTE inbound! Focus all fire!', 'warn');
+      state.addLog(`🔥 BOSS: ${scen.bossName} inbound! Focus all fire!`, 'warn');
       this.tmpVecA.set(sx, 4.2, sz);
-      this.combatFX?.spawnFloatingText?.(this.tmpVecA, '⚠️ ALPHA BOSS', '#ff5500', true);
+      this.combatFX?.spawnFloatingText?.(this.tmpVecA, `⚠️ ${scen.bossName}`, '#ff5500', true);
     }
 
     this.sceneManager.scene.add(group);
-    this.zombies.push({
+    const entity: ZombieEntity = {
       id: this.nextId++,
       kind,
       isBoss: forceBoss,
@@ -583,10 +719,17 @@ export class ZombieSystem {
       hitFlashTimer: 0,
       stunTimer: 0,
       burnTimer: 0,
+      slowTimer: 0,
+      abilityCooldown: kind === 'spitter' ? 1.8 : kind === 'necro' ? 3.5 : 0,
+      burrowTimer: 0,
+      hasBurrowed: false,
+      bossPhase2: false,
       knockbackVel: new THREE.Vector3(),
       stompCooldown: 0,
       baseShirtMat: shirtMat,
-    });
+    };
+    this.zombies.push(entity);
+    return entity;
   }
 
   public damageZombie(z: ZombieEntity, dmg: number, state: GameState, isDot = false): void {
@@ -618,11 +761,27 @@ export class ZombieSystem {
     );
 
     if (z.isBoss) {
+      state.activeBoss = null;
       this.sceneManager.spawnShockwave(z.group.position, 0xff5500, 5.2);
       this.sceneManager.addCameraShake(0.48);
     } else if (z.kind === 'brute') {
       this.sceneManager.spawnShockwave(z.group.position, 0xf97316, 2.8);
       this.sceneManager.addCameraShake(0.26);
+    } else if (z.kind === 'sapper') {
+      const dist = Math.hypot(z.group.position.x, z.group.position.z);
+      if (dist > this.wallAttackRadius + 0.8) {
+        this.sfx.playSapperBlast();
+        const blastPos = z.group.position.clone();
+        this.combatFX?.spawnFloatingText?.(blastPos, '💥 SAPPER CHAIN!', '#fb923c', true);
+        this.sceneManager.spawnShockwave(blastPos, 0xf97316, 3.8);
+        for (let oi = this.zombies.length - 1; oi >= 0; oi--) {
+          const oz = this.zombies[oi];
+          if (oz === z || oz.hp <= 0) continue;
+          if (Math.hypot(oz.group.position.x - blastPos.x, oz.group.position.z - blastPos.z) <= 5.2) {
+            this.damageZombie(oz, 95, state, false);
+          }
+        }
+      }
     }
 
     z.hpBg.visible = false;
@@ -771,6 +930,7 @@ export class ZombieSystem {
 
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       const z = this.zombies[i];
+      if (z.burrowTimer > 0) continue;
       const dx = z.group.position.x - origin.x;
       const dz = z.group.position.z - origin.z;
       const distSq = dx * dx + dz * dz;
@@ -817,6 +977,7 @@ export class ZombieSystem {
 
     for (let i = 0; i < this.zombies.length; i++) {
       const z = this.zombies[i];
+      if (z.burrowTimer > 0) continue;
       const dx = z.group.position.x - origin.x;
       const dz = z.group.position.z - origin.z;
       const proj = dx * rDir.x + dz * rDir.z;
@@ -846,6 +1007,88 @@ export class ZombieSystem {
       1.35,
       origin.z + rDir.z * range
     );
+  }
+
+  /**
+   * Cryo-Tesla chain arc: slows primary + jumps to up to maxChains nearby hostiles.
+   */
+  public applyCryoChain(
+    primary: ZombieEntity,
+    maxChains: number,
+    dmg: number,
+    slowSec: number,
+    isNova: boolean,
+    state: GameState
+  ): void {
+    const hitSet = new Set<ZombieEntity>([primary]);
+    let prevPos = primary.group.position.clone().setY(1.35);
+
+    primary.slowTimer = Math.max(primary.slowTimer, slowSec);
+    this.damageZombie(primary, dmg, state);
+
+    for (let jump = 1; jump < maxChains; jump++) {
+      let bestNext: ZombieEntity | null = null;
+      let bestDistSq = 100; // <= 10m jump radius
+      for (const cand of this.zombies) {
+        if (cand.hp <= 0 || cand.burrowTimer > 0 || hitSet.has(cand)) continue;
+        const dx = cand.group.position.x - prevPos.x;
+        const dz = cand.group.position.z - prevPos.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          bestNext = cand;
+        }
+      }
+      if (!bestNext) break;
+      hitSet.add(bestNext);
+      const nextPos = bestNext.group.position.clone().setY(1.35);
+      this.combatFX?.spawnCryoArc?.(prevPos, nextPos);
+      bestNext.slowTimer = Math.max(bestNext.slowTimer, slowSec);
+      this.damageZombie(bestNext, dmg * 0.75, state);
+      prevPos = nextPos;
+    }
+
+    if (isNova) {
+      const cx = primary.group.position.x;
+      const cz = primary.group.position.z;
+      this.sceneManager.spawnShockwave(primary.group.position, 0x38bdf8, 4.4);
+      for (let i = this.zombies.length - 1; i >= 0; i--) {
+        const z = this.zombies[i];
+        if (z.hp <= 0 || z.burrowTimer > 0) continue;
+        if (Math.hypot(z.group.position.x - cx, z.group.position.z - cz) <= 5.2) {
+          z.slowTimer = Math.max(z.slowTimer, slowSec + 1.2);
+          if (!hitSet.has(z)) {
+            this.damageZombie(z, dmg * 0.55, state, true);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Tactical Ability [5]: Orbital Ion Beam — massive sky strike vaporizing a 9.5m cluster.
+   */
+  public applyOrbitalStrike(target: THREE.Vector3, state: GameState): number {
+    this.combatFX?.spawnOrbitalBeam?.(target);
+    this.combatFX?.spawnGroundDecal?.(target.x, target.z, 'scorch', 2.4);
+    this.sceneManager.spawnShockwave(target, 0x38bdf8, 9.5);
+    this.sceneManager.addCameraShake(0.55);
+
+    const strikeDmg = 620 * state.perkDamageMult;
+    let hits = 0;
+    for (let i = this.zombies.length - 1; i >= 0; i--) {
+      const z = this.zombies[i];
+      const dx = z.group.position.x - target.x;
+      const dz = z.group.position.z - target.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= 9.5) {
+        const falloff = Math.max(0.55, 1 - dist / 14);
+        z.stunTimer = Math.max(z.stunTimer, 2.2);
+        this.damageZombie(z, strikeDmg * falloff, state);
+        hits++;
+      }
+    }
+    return hits;
   }
 
   private updateCorpses(dt: number): void {
@@ -908,8 +1151,9 @@ export class ZombieSystem {
               ? Math.min(state.zombiesToSpawn, 2)
               : Math.min(state.zombiesToSpawn, 1 + Math.floor(state.round * 0.35));
 
+          const lanes = state.getScenario().activeLanes;
           const burstMax = Math.min(availableSlots, desiredBurst);
-          const burstLane = Math.floor(Math.random() * 4);
+          const burstLane = lanes[Math.floor(Math.random() * lanes.length)];
           for (let b = 0; b < burstMax; b++) {
             this.spawnZombie(state, false, burstMax > 1 ? burstLane : undefined);
             state.zombiesToSpawn--;
@@ -931,18 +1175,89 @@ export class ZombieSystem {
     }
 
     const firePatches = this.combatFX?.getActiveFirePatches?.() ?? [];
+    const cityEnv = this.sceneManager.getCityEnv();
+    const fences = cityEnv.getActiveLaserFences();
+    const scen = state.getScenario();
+    let activeBossRef: ZombieEntity | null = null;
 
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       const z = this.zombies[i];
+      if (z.isBoss) activeBossRef = z;
+
+      // Multi-Phase Boss Enrage at <= 50% HP
+      if (z.isBoss && !z.bossPhase2 && z.hp <= z.maxHp * 0.5) {
+        z.bossPhase2 = true;
+        z.speed *= 1.25;
+        this.sceneManager.addCameraShake(0.45);
+        this.sceneManager.spawnShockwave(z.group.position, 0xff5500, 6.2);
+        state.addLog(`🔥 ${scen.bossName} PHASE 2 ENRAGED! Escorts inbound!`, 'warn');
+        this.combatFX?.spawnFloatingText?.(
+          z.group.position.clone().setY(4.2),
+          '🔥 PHASE 2 ENRAGED!',
+          '#ff4500',
+          true
+        );
+        const escortKind: ZombieKind =
+          scen.id === 'blizzard'
+            ? 'sapper'
+            : scen.id === 'bridge'
+            ? 'tunneler'
+            : 'runner';
+        for (let e = 0; e < 4 && this.zombies.length < ZombieSystem.MAX_ACTIVE_ZOMBIES; e++) {
+          const angOff = (e / 4) * Math.PI * 2;
+          this.spawnZombie(state, false, undefined, escortKind, {
+            x: z.group.position.x + Math.cos(angOff) * 3.2,
+            z: z.group.position.z + Math.sin(angOff) * 3.2,
+          });
+        }
+      }
 
       if (z.hitFlashTimer > 0) {
         z.hitFlashTimer -= dt;
+      }
+      if (z.slowTimer > 0) {
+        z.slowTimer = Math.max(0, z.slowTimer - dt);
       }
 
       if (z.knockbackVel.lengthSq() > 0.01) {
         z.group.position.x += z.knockbackVel.x * dt;
         z.group.position.z += z.knockbackVel.z * dt;
         z.knockbackVel.multiplyScalar(Math.max(0, 1 - dt * 7.5));
+      }
+
+      // Check Proximity Mine Collision (surface hostiles only)
+      if (z.burrowTimer <= 0) {
+        const mineHit = cityEnv.checkMineTrigger(z.group.position.x, z.group.position.z);
+        if (mineHit) {
+          this.sfx.playExplosion();
+          this.tmpVecA.set(mineHit.x, 0.2, mineHit.z);
+          this.applyAoEExplosion(this.tmpVecA, 5.5, 165 * state.perkDamageMult, 3.0, state);
+          if (z.hp <= 0) continue;
+        }
+      }
+
+      // Check Laser Trip-Fence burn & slow
+      let inFence = false;
+      for (let l = 0; l < fences.length; l++) {
+        const lf = fences[l];
+        if (Math.hypot(z.group.position.x - lf.x, z.group.position.z - lf.z) <= 3.6) {
+          // Signed perpendicular distance along lane direction
+          const cosA = Math.cos(lf.laneAngle);
+          const sinA = Math.sin(lf.laneAngle);
+          const dx = z.group.position.x - lf.x;
+          const dz = z.group.position.z - lf.z;
+          const alongDist = Math.abs(dx * cosA + dz * sinA);
+          const acrossDist = Math.abs(-dx * sinA + dz * cosA);
+          if (alongDist <= 1.1 && acrossDist <= lf.halfWidth) {
+            inFence = true;
+            break;
+          }
+        }
+      }
+      if (inFence) {
+        z.slowTimer = Math.max(z.slowTimer, 0.4);
+        this.damageZombie(z, 65 * dt, state, true);
+        if (z.hp <= 0) continue;
       }
 
       let inFirePatch = false;
@@ -971,7 +1286,11 @@ export class ZombieSystem {
         z.headGroup.rotation.y = (Math.random() - 0.5) * 0.36;
         z.torsoMesh.material = z.hitFlashTimer > 0 ? this.hitFlashMat : this.stunMat;
         if (z.stunTimer <= 0 && z.hitFlashTimer <= 0) {
-          z.torsoMesh.material = isBurning ? this.burnMat : z.baseShirtMat;
+          z.torsoMesh.material = isBurning
+            ? this.burnMat
+            : z.slowTimer > 0
+            ? this.cryoSlowMat
+            : z.baseShirtMat;
         }
         continue;
       }
@@ -981,19 +1300,111 @@ export class ZombieSystem {
         z.torsoMesh.material = this.hitFlashMat;
       } else if (isBurning) {
         z.torsoMesh.material = this.burnMat;
+      } else if (z.slowTimer > 0) {
+        z.torsoMesh.material = this.cryoSlowMat;
       } else if (z.torsoMesh.material !== z.baseShirtMat) {
         z.torsoMesh.material = z.baseShirtMat;
       }
 
       const dist = Math.hypot(z.group.position.x, z.group.position.z);
+      const effectiveSpeed = z.slowTimer > 0 ? z.speed * 0.45 : z.speed;
+
+      // Tunneler Burrow Logic: surges underground at 26.5m and erupts right at perimeter (15.4m)
+      if (z.kind === 'tunneler' && !z.hasBurrowed && dist <= 26.5 && z.slowTimer <= 0) {
+        z.hasBurrowed = true;
+        z.burrowTimer = 2.1;
+        this.sceneManager.spawnParticles(z.group.position.clone().setY(0.5), 0x78350f, 10);
+      }
+      if (z.burrowTimer > 0) {
+        z.burrowTimer -= dt;
+        const dirX = -z.group.position.x / Math.max(1, dist);
+        const dirZ = -z.group.position.z / Math.max(1, dist);
+        z.group.position.x += dirX * 5.6 * dt;
+        z.group.position.z += dirZ * 5.6 * dt;
+        z.group.position.y = -2.4;
+        if (Math.random() < dt * 10) {
+          this.tmpVecA.set(z.group.position.x, 0.25, z.group.position.z);
+          this.sceneManager.spawnParticles(this.tmpVecA, 0x78350f, 2);
+        }
+        const newDist = Math.hypot(z.group.position.x, z.group.position.z);
+        if (z.burrowTimer <= 0 || newDist <= 15.4) {
+          z.burrowTimer = 0;
+          z.group.position.y = 0;
+          this.sceneManager.spawnShockwave(z.group.position, 0x92400e, 2.4);
+          this.combatFX?.spawnFloatingText?.(
+            z.group.position.clone().setY(2.2),
+            '🕳️ TUNNEL BREACH!',
+            '#fb923c',
+            false
+          );
+        }
+        continue;
+      }
+
+      // Artillery Spitter Siege Mode (halts at 21.5-25.5m to bombard perimeter wall)
+      if (z.kind === 'spitter' && dist <= 25.5 && dist >= 21.5) {
+        z.abilityCooldown -= dt;
+        if (z.abilityCooldown <= 0) {
+          z.abilityCooldown = 2.6;
+          const dirX = -z.group.position.x / dist;
+          const dirZ = -z.group.position.z / dist;
+          const targetPt = new THREE.Vector3(dirX * 14.0, 1.5, dirZ * 14.0);
+          this.combatFX?.spawnAcidGlob?.(
+            z.group.position.clone().setY(1.9),
+            targetPt
+          );
+          state.bunkerHp = Math.max(0, state.bunkerHp - z.damagePerSec);
+          if (state.bunkerHp <= 0) {
+            state.phase = 'gameover';
+            state.saveHighScores(true);
+            state.addLog('💀 PERIMETER BREACHED! Acid bombardment broke the wall.', 'warn');
+            return;
+          }
+        }
+        z.upperBody.rotation.x = 0.25 + Math.sin(performance.now() * 0.008) * 0.12;
+        continue;
+      }
+
+      // Necromancer Summon & Heal Mode (halts at 20.5-23.5m)
+      if (z.kind === 'necro' && dist <= 23.5 && dist >= 20.5) {
+        z.abilityCooldown -= dt;
+        if (z.abilityCooldown <= 0) {
+          z.abilityCooldown = 5.5;
+          this.sfx.playNecroChant();
+          this.combatFX?.spawnNecroPulse?.(z.group.position);
+          for (const oz of this.zombies) {
+            if (oz.hp > 0 && Math.hypot(oz.group.position.x - z.group.position.x, oz.group.position.z - z.group.position.z) <= 8.5) {
+              oz.hp = Math.min(oz.maxHp, oz.hp + oz.maxHp * 0.18);
+              if (oz.hpBg.visible) {
+                oz.hpBarFill.scale.x = Math.max(0.01, oz.hp / oz.maxHp);
+              }
+            }
+          }
+          for (let s = 0; s < 2 && this.zombies.length < ZombieSystem.MAX_ACTIVE_ZOMBIES - 1; s++) {
+            this.spawnZombie(state, false, undefined, 'runner', {
+              x: z.group.position.x + (s === 0 ? -1.4 : 1.4),
+              z: z.group.position.z + (s === 0 ? 1.2 : -1.2),
+            });
+          }
+          this.combatFX?.spawnFloatingText?.(
+            z.group.position.clone().setY(2.8),
+            '☠️ NECRO RAISE!',
+            '#d8b4fe',
+            false
+          );
+        }
+        z.upperBody.rotation.z = Math.sin(performance.now() * 0.006) * 0.14;
+        continue;
+      }
+
       if (dist > this.wallAttackRadius) {
         const dirX = -z.group.position.x / dist;
         const dirZ = -z.group.position.z / dist;
-        z.group.position.x += dirX * z.speed * dt;
-        z.group.position.z += dirZ * z.speed * dt;
+        z.group.position.x += dirX * effectiveSpeed * dt;
+        z.group.position.z += dirZ * effectiveSpeed * dt;
 
         // Organic asymmetric zombie shamble
-        z.walkPhase += dt * z.speed * 3.9;
+        z.walkPhase += dt * effectiveSpeed * 3.9;
         const s = Math.sin(z.walkPhase);
         const c = Math.cos(z.walkPhase);
 
@@ -1016,6 +1427,30 @@ export class ZombieSystem {
             this.sceneManager.addCameraShake(0.11);
           }
         }
+      } else if (z.kind === 'sapper') {
+        // Sapper Volatile Wall Breach: 140 Wall DMG + 10 kWh Battery Drain
+        this.sfx.playSapperBlast();
+        this.sceneManager.spawnShockwave(z.group.position, 0xf97316, 4.5);
+        this.sceneManager.spawnParticles(z.group.position.clone().setY(1.2), 0xf97316, 16);
+        this.sceneManager.addCameraShake(0.38);
+        state.bunkerHp = Math.max(0, state.bunkerHp - z.damagePerSec);
+        state.batteryKwh = Math.max(0, state.batteryKwh - 10);
+        state.addLog('💣 SAPPER BREACH! -140 Wall HP & -10 kWh battery drained!', 'warn');
+        this.combatFX?.spawnFloatingText?.(
+          z.group.position.clone().setY(2.4),
+          '💣 -140 HP • -10 kWh!',
+          '#ef4444',
+          true
+        );
+        z.hp = 0;
+        this.zombies.splice(i, 1);
+        this.sceneManager.scene.remove(z.group);
+        if (state.bunkerHp <= 0) {
+          state.phase = 'gameover';
+          state.saveHighScores(true);
+          state.addLog('💀 PERIMETER BREACHED! Sapper charges destroyed the wall.', 'warn');
+          return;
+        }
       } else {
         // Feral lunging & tearing at the perimeter wall
         z.walkPhase += dt * 9.2;
@@ -1030,12 +1465,22 @@ export class ZombieSystem {
         state.bunkerHp = Math.max(0, state.bunkerHp - z.damagePerSec * dt);
         if (state.bunkerHp <= 0) {
           state.phase = 'gameover';
-          state.saveHighScores();
+          state.saveHighScores(true);
           state.addLog('💀 PERIMETER BREACHED! The bunker has fallen.', 'warn');
           return;
         }
       }
     }
+
+    state.activeBoss =
+      activeBossRef && activeBossRef.hp > 0
+        ? {
+            name: scen.bossName,
+            hp: Math.ceil(activeBossRef.hp),
+            maxHp: Math.ceil(activeBossRef.maxHp),
+            phase: activeBossRef.bossPhase2 ? 2 : 1,
+          }
+        : null;
 
     state.zombiesRemainingInWave = this.zombies.length + state.zombiesToSpawn;
 

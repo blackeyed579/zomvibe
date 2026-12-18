@@ -100,6 +100,32 @@ interface MuzzleBurst {
   maxLife: number;
 }
 
+interface AcidGlob {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  start: THREE.Vector3;
+  target: THREE.Vector3;
+  age: number;
+  duration: number;
+}
+
+interface OrbitalBeamFX {
+  group: THREE.Group;
+  coreMat: THREE.MeshBasicMaterial;
+  outerMat: THREE.MeshBasicMaterial;
+  ringMesh: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  age: number;
+  duration: number;
+}
+
+interface NecroPulseFX {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  age: number;
+  duration: number;
+}
+
 interface FloatingPopup {
   el: HTMLSpanElement;
   worldPos: THREE.Vector3;
@@ -161,7 +187,15 @@ export class CombatFX {
   private lightningArcs: LightningArc[] = [];
   private shockDomes: ShockDome[] = [];
   private muzzleBursts: MuzzleBurst[] = [];
+  private acidGlobs: AcidGlob[] = [];
+  private orbitalBeams: OrbitalBeamFX[] = [];
+  private necroPulses: NecroPulseFX[] = [];
   private popups: FloatingPopup[] = [];
+  private weatherMode: 'rain' | 'snow' | 'ash' | 'spores' = 'rain';
+  private acidGlobGeo = new THREE.SphereGeometry(0.28, 8, 8);
+  private orbitalCoreGeo = new THREE.CylinderGeometry(0.85, 1.15, 38, 14, 1, true);
+  private orbitalOuterGeo = new THREE.CylinderGeometry(2.1, 2.8, 38, 16, 1, true);
+  private necroRingGeo = new THREE.RingGeometry(1.1, 1.45, 24);
 
   // Caps (tightened for massive 60fps waves)
   private static readonly MAX_TRACERS = 44;
@@ -1037,7 +1071,13 @@ export class CombatFX {
     arc.coreMat.dispose();
   }
 
-  public spawnLightningArc(start: THREE.Vector3, end: THREE.Vector3, life = 0.45): void {
+  public spawnLightningArc(
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    life = 0.45,
+    outerHex = 0x22d3ee,
+    coreHex = 0xffffff
+  ): void {
     const segments = 9;
     const points: THREE.Vector3[] = [];
     const span = this.tmpVecA.subVectors(end, start);
@@ -1068,14 +1108,14 @@ export class CombatFX {
     }
 
     const outerMat = new THREE.MeshBasicMaterial({
-      color: 0x22d3ee,
+      color: outerHex,
       transparent: true,
       opacity: 0.94,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: coreHex,
       transparent: true,
       opacity: 1.0,
       blending: THREE.AdditiveBlending,
@@ -1220,6 +1260,123 @@ export class CombatFX {
       age: 0,
       duration: 0.48,
     });
+  }
+
+  public setWeatherMode(mode: 'rain' | 'snow' | 'ash' | 'spores'): void {
+    this.weatherMode = mode;
+    if (mode === 'snow') {
+      this.rainMat.color.setHex(0xf0f9ff);
+      this.rainMat.size = 0.95;
+      this.emberMat.color.setHex(0xbae6fd);
+      this.emberMat.size = 0.48;
+    } else if (mode === 'ash') {
+      this.rainMat.color.setHex(0xfdba74);
+      this.rainMat.size = 0.55;
+      this.emberMat.color.setHex(0xff6b1a);
+      this.emberMat.size = 0.62;
+    } else if (mode === 'spores') {
+      this.rainMat.color.setHex(0x4ade80);
+      this.rainMat.size = 0.65;
+      this.emberMat.color.setHex(0x86efac);
+      this.emberMat.size = 0.56;
+    } else {
+      this.rainMat.color.setHex(0xbae6fd);
+      this.rainMat.size = 0.72;
+      this.emberMat.color.setHex(0xffffff);
+      this.emberMat.size = 0.42;
+    }
+  }
+
+  public spawnCryoArc(start: THREE.Vector3, end: THREE.Vector3): void {
+    this.spawnLightningArc(start, end, 0.22, 0x38bdf8, 0xf0f9ff);
+  }
+
+  public spawnAcidGlob(start: THREE.Vector3, target: THREE.Vector3): void {
+    if (this.acidGlobs.length >= 16) {
+      const oldest = this.acidGlobs.shift();
+      if (oldest) {
+        this.scene.remove(oldest.mesh);
+        oldest.mat.dispose();
+      }
+    }
+    const mat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+    const mesh = new THREE.Mesh(this.acidGlobGeo, mat);
+    mesh.position.copy(start);
+    this.scene.add(mesh);
+    this.acidGlobs.push({
+      mesh,
+      mat,
+      start: start.clone(),
+      target: target.clone(),
+      age: 0,
+      duration: 0.65,
+    });
+  }
+
+  public spawnOrbitalBeam(target: THREE.Vector3): void {
+    const group = new THREE.Group();
+    group.position.set(target.x, 0, target.z);
+
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xf0f9ff,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const core = new THREE.Mesh(this.orbitalCoreGeo, coreMat);
+    core.position.y = 19;
+
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const outer = new THREE.Mesh(this.orbitalOuterGeo, outerMat);
+    outer.position.y = 19;
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ringMesh = new THREE.Mesh(this.shockTorusGeo, ringMat);
+    ringMesh.position.y = 0.25;
+
+    group.add(core, outer, ringMesh);
+    this.scene.add(group);
+    this.orbitalBeams.push({
+      group,
+      coreMat,
+      outerMat,
+      ringMesh,
+      ringMat,
+      age: 0,
+      duration: 1.15,
+    });
+  }
+
+  public spawnNecroPulse(pos: THREE.Vector3): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xc084fc,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(this.necroRingGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(pos.x, 0.14, pos.z);
+    this.scene.add(mesh);
+    this.necroPulses.push({ mesh, mat, age: 0, duration: 0.85 });
   }
 
   public setFocusPing(x: number, z: number): void {
@@ -1521,12 +1678,28 @@ export class CombatFX {
       this.pingBeaconMat.opacity = 0.16 + Math.sin(this.pingTime * 5) * 0.08;
     }
 
-    // 8. Update Atmospheric Night Ash/Embers & Subtle Rain Streaks
+    // 8. Update Atmospheric Embers/Ash & Scenario Weather Streaks
     const nightWeight = THREE.MathUtils.clamp((0.55 - sunFactor) / 0.45, 0, 1);
-    this.emberMat.opacity = 0.12 + nightWeight * 0.62;
-    this.rainMat.opacity = 0.03 + nightWeight * 0.24;
+    if (this.weatherMode === 'snow') {
+      this.emberMat.opacity = 0.26 + nightWeight * 0.28;
+      this.rainMat.opacity = 0.48 + nightWeight * 0.22;
+    } else if (this.weatherMode === 'ash') {
+      this.emberMat.opacity = 0.45 + nightWeight * 0.38;
+      this.rainMat.opacity = 0.22 + nightWeight * 0.16;
+    } else if (this.weatherMode === 'spores') {
+      this.emberMat.opacity = 0.34 + nightWeight * 0.36;
+      this.rainMat.opacity = 0.2 + nightWeight * 0.2;
+    } else {
+      this.emberMat.opacity = 0.12 + nightWeight * 0.62;
+      this.rainMat.opacity = 0.03 + nightWeight * 0.24;
+    }
 
-    const emberSpeedMult = 0.7 + nightWeight * 0.75;
+    const emberSpeedMult =
+      this.weatherMode === 'snow'
+        ? 0.45
+        : this.weatherMode === 'spores'
+        ? 0.55
+        : 0.7 + nightWeight * 0.75;
     for (let i = 0; i < this.emberCount; i++) {
       const idx = i * 3;
       this.emberPositions[idx] += this.emberVelocities[idx] * emberSpeedMult * clampedDt;
@@ -1539,7 +1712,12 @@ export class CombatFX {
     }
     (this.emberPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
 
-    const rainSpeedMult = 0.8 + nightWeight * 0.55;
+    const rainSpeedMult =
+      this.weatherMode === 'snow'
+        ? 0.22
+        : this.weatherMode === 'spores'
+        ? 0.18
+        : 0.8 + nightWeight * 0.55;
     for (let i = 0; i < this.rainCount; i++) {
       const idx = i * 3;
       this.rainPositions[idx] += this.rainVelocities[idx] * rainSpeedMult * clampedDt;
@@ -1553,6 +1731,54 @@ export class CombatFX {
       }
     }
     (this.rainPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+
+    // 8b. Update Arcing Acid Globs, Orbital Ion Beams & Necro Ritual Pulses
+    for (let i = this.acidGlobs.length - 1; i >= 0; i--) {
+      const ag = this.acidGlobs[i];
+      ag.age += clampedDt;
+      if (ag.age >= ag.duration) {
+        this.scene.remove(ag.mesh);
+        ag.mat.dispose();
+        this.acidGlobs.splice(i, 1);
+        continue;
+      }
+      const t = ag.age / ag.duration;
+      ag.mesh.position.lerpVectors(ag.start, ag.target, t);
+      ag.mesh.position.y += Math.sin(t * Math.PI) * 5.2;
+    }
+
+    for (let i = this.orbitalBeams.length - 1; i >= 0; i--) {
+      const ob = this.orbitalBeams[i];
+      ob.age += clampedDt;
+      if (ob.age >= ob.duration) {
+        this.scene.remove(ob.group);
+        ob.coreMat.dispose();
+        ob.outerMat.dispose();
+        ob.ringMat.dispose();
+        this.orbitalBeams.splice(i, 1);
+        continue;
+      }
+      const t = ob.age / ob.duration;
+      const fade = 1 - Math.pow(t, 1.8);
+      ob.coreMat.opacity = 0.96 * fade;
+      ob.outerMat.opacity = 0.65 * fade;
+      ob.ringMesh.scale.setScalar(1.2 + t * 8.5);
+      ob.ringMat.opacity = 0.92 * fade;
+    }
+
+    for (let i = this.necroPulses.length - 1; i >= 0; i--) {
+      const np = this.necroPulses[i];
+      np.age += clampedDt;
+      if (np.age >= np.duration) {
+        this.scene.remove(np.mesh);
+        np.mat.dispose();
+        this.necroPulses.splice(i, 1);
+        continue;
+      }
+      const t = np.age / np.duration;
+      np.mesh.scale.setScalar(1 + t * 3.8);
+      np.mat.opacity = 0.9 * (1 - t);
+    }
 
     // 9. Update 3D-to-2D Floating Combat Popups
     for (let i = this.popups.length - 1; i >= 0; i--) {

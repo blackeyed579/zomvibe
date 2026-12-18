@@ -2,7 +2,155 @@ export type FiringDoctrine = 'conserve' | 'balanced' | 'overdrive';
 
 export type DifficultyMode = 'normal' | 'hard' | 'ultrahard';
 
-export type TurretType = 'rifle' | 'flame' | 'railgun';
+export type TurretType = 'rifle' | 'flame' | 'railgun' | 'cryo';
+
+export type TurretBranch = 'none' | 'A' | 'B';
+
+export interface TurretSlot {
+  id: number;
+  type: TurretType;
+  tier: 1 | 2 | 3;
+  branch: TurretBranch;
+  totalSpent: number;
+}
+
+export type ScenarioId = 'outpost' | 'blizzard' | 'bridge' | 'toxic';
+
+export interface ScenarioConfig {
+  id: ScenarioId;
+  sectorNumber: number;
+  title: string;
+  subtitle: string;
+  badge: string;
+  activeLanes: number[];
+  weather: 'rain' | 'snow' | 'ash' | 'spores';
+  solarMult: number;
+  btcMult: number;
+  scoreMult: number;
+  enemySpeedMult: number;
+  bossName: string;
+  skyDayHex: number;
+  skyNightHex: number;
+  groundTintHex: number;
+  sunColorHex: number;
+  moonColorHex: number;
+  accentHex: string;
+}
+
+export const SCENARIOS: ScenarioConfig[] = [
+  {
+    id: 'outpost',
+    sectorNumber: 1,
+    title: 'Outpost Crossroads',
+    subtitle: '4-Avenue Urban Citadel • Classic Solar & Balanced Hostiles',
+    badge: 'S1 • OUTPOST',
+    activeLanes: [0, 1, 2, 3],
+    weather: 'rain',
+    solarMult: 1.0,
+    btcMult: 1.0,
+    scoreMult: 1.0,
+    enemySpeedMult: 1.0,
+    bossName: 'ALPHA JUGGERNAUT',
+    skyDayHex: 0x88c2f7,
+    skyNightHex: 0x0b1322,
+    groundTintHex: 0x9aa6b5,
+    sunColorHex: 0xfff6dc,
+    moonColorHex: 0x7fb4ff,
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'blizzard',
+    sectorNumber: 2,
+    title: 'Frozen Power Plant',
+    subtitle: 'Blizzard Chill (-28% Solar kW) • Sappers & Artillery Spitters',
+    badge: 'S2 • BLIZZARD',
+    activeLanes: [0, 1, 2, 3],
+    weather: 'snow',
+    solarMult: 0.72,
+    btcMult: 1.15,
+    scoreMult: 1.25,
+    enemySpeedMult: 0.96,
+    bossName: 'CRYO-SIEGE COLOSSUS',
+    skyDayHex: 0x9ec4e6,
+    skyNightHex: 0x0b1a30,
+    groundTintHex: 0xd2e4f4,
+    sunColorHex: 0xe0f2fe,
+    moonColorHex: 0x93c5fd,
+    accentHex: '#7dd3fc',
+  },
+  {
+    id: 'bridge',
+    sectorNumber: 3,
+    title: 'Scorched Bridge Siege',
+    subtitle: 'E/W Blocked (N/S 2-Lane Funnel) • Necromancers & Tunnelers',
+    badge: 'S3 • BRIDGE',
+    activeLanes: [0, 2],
+    weather: 'ash',
+    solarMult: 1.05,
+    btcMult: 1.3,
+    scoreMult: 1.45,
+    enemySpeedMult: 1.04,
+    bossName: 'INFERNO BREAKER LORD',
+    skyDayHex: 0xb96c45,
+    skyNightHex: 0x1a0b0d,
+    groundTintHex: 0x6c5850,
+    sunColorHex: 0xfdba74,
+    moonColorHex: 0xfb7185,
+    accentHex: '#fb923c',
+  },
+  {
+    id: 'toxic',
+    sectorNumber: 4,
+    title: 'Toxic Bio-Ruins',
+    subtitle: 'Spore Haze (+35% BTC, +12% Speed) • Combined Arms Swarm',
+    badge: 'S4 • TOXIC',
+    activeLanes: [0, 1, 2, 3],
+    weather: 'spores',
+    solarMult: 0.88,
+    btcMult: 1.35,
+    scoreMult: 1.6,
+    enemySpeedMult: 1.12,
+    bossName: 'APEX NECRO-TITAN',
+    skyDayHex: 0x567b63,
+    skyNightHex: 0x081a12,
+    groundTintHex: 0x5c7258,
+    sunColorHex: 0xd9f99d,
+    moonColorHex: 0x6ee7b7,
+    accentHex: '#34d399',
+  },
+];
+
+export const TURRET_BRANCH_INFO: Record<
+  TurretType,
+  {
+    baseName: string;
+    A: { name: string; desc: string };
+    B: { name: string; desc: string };
+  }
+> = {
+  rifle: {
+    baseName: 'Auto-Rifle Tower',
+    A: { name: 'Vulcan Shredder', desc: '+75% ROF rotary hyper-fire' },
+    B: { name: 'Gauss Marksman', desc: '30m range, +45% DMG & +35% crit' },
+  },
+  flame: {
+    baseName: 'Flamethrower',
+    A: { name: 'Napalm Projector', desc: 'Drops lingering fire patches' },
+    B: { name: 'Thermite Lance', desc: '+70% DMG & 2× Thermal Shock' },
+  },
+  railgun: {
+    baseName: 'Railgun Sniper',
+    A: { name: 'Hyper-Coil Piercer', desc: 'Pierces 7 hostiles, +40% DMG' },
+    B: { name: 'EMP Disruptor', desc: 'Stuns pierced Bosses/Necros 1.6s' },
+  },
+  cryo: {
+    baseName: 'Cryo-Tesla Tower',
+    A: { name: 'Cryo-Nova Pylon', desc: 'AoE frost nova, 65% slow' },
+    B: { name: 'Arc Chain Spire', desc: 'Cryo lightning chains 6 targets' },
+  },
+};
+
+export const SLOT_DEPLOY_ORDER = [0, 4, 2, 6, 1, 5, 3, 7];
 
 export type WaveEventType = 'none' | 'solar_flare' | 'emp_storm' | 'swarm_frenzy';
 
@@ -57,6 +205,9 @@ export type DropItemType =
   | 'turret'
   | 'turret_flame'
   | 'turret_railgun'
+  | 'turret_cryo'
+  | 'mines'
+  | 'laser_fence'
   | 'rifleUpgrade'
   | 'solar'
   | 'battery'
@@ -82,12 +233,12 @@ export type HighScoreBoard = Record<DifficultyMode, HighScoreRecord>;
 const STORAGE_KEY = 'zomvibe_highscores_v1';
 
 export const LEVEL_NAMES: string[] = [
-  'Sector 01: Outpost Awakening',
-  'Sector 02: Dead Highway Siege',
-  'Sector 03: Bio-Swarm Escalation',
-  'Sector 04: Blood Moon Protocol',
-  'Sector 05: Apex Juggernaut Herd',
-  'Sector 06: Singularity Meltdown',
+  'Sector 01: Outpost Crossroads',
+  'Sector 02: Frozen Power Plant',
+  'Sector 03: Scorched Bridge Siege',
+  'Sector 04: Toxic Bio-Ruins',
+  'Sector 05: Outpost Overdrive',
+  'Sector 06: Absolute Zero Matrix',
 ];
 
 export class GameState {
@@ -149,11 +300,13 @@ export class GameState {
 
   // 3. AMMO & AI TURRET PILLAR
   public ammo = 650;
-  public turretRoster: TurretType[] = ['rifle', 'rifle'];
+  public turretSlots: (TurretSlot | null)[] = GameState.createInitialSlots();
   public turretCount = 2;
   public maxTurrets = 8;
   public rifleTier = 1;
   public doctrine: FiringDoctrine = 'balanced';
+  public selectedTurretSlot: number | null = null;
+  public activeLaserFenceCount = 0;
 
   // Simulation Speed, Audio Comfort, Wave Mutators & Roguelite Perks
   public gameSpeed: 1 | 2 = 1;
@@ -167,12 +320,13 @@ export class GameState {
   public perkCritBonus = 0.0;
   public perkCooldownMult = 1.0;
 
-  // Bunker Health & Stats
+  // Bunker Health, Boss Telemetry & Stats
   public bunkerHp = 1000;
   public bunkerMaxHp = 1000;
   public zombiesKilled = 0;
   public zombiesRemainingInWave = 0;
   public zombiesToSpawn = 0;
+  public activeBoss: { name: string; hp: number; maxHp: number; phase: 1 | 2 } | null = null;
 
   // Kill-Streak Combo & Active Tactical Commander Abilities
   public comboCount = 0;
@@ -183,6 +337,7 @@ export class GameState {
   public overclockCooldown = 0;
   public overclockActiveTimer = 0;
   public weldCooldown = 0;
+  public orbitalCooldown = 0;
   public focusPingPos: { x: number; z: number } | null = null;
   public focusPingTimer = 0;
 
@@ -314,15 +469,27 @@ export class GameState {
     return ((round - 1) % GameState.ROUNDS_PER_LEVEL) + 1;
   }
 
+  private static createInitialSlots(): (TurretSlot | null)[] {
+    const slots: (TurretSlot | null)[] = Array(8).fill(null);
+    slots[0] = { id: 0, type: 'rifle', tier: 1, branch: 'none', totalSpent: 0.0280 };
+    slots[4] = { id: 4, type: 'rifle', tier: 1, branch: 'none', totalSpent: 0.0280 };
+    return slots;
+  }
+
+  public getScenario(round = this.round): ScenarioConfig {
+    const lvl = this.getCurrentLevel(round);
+    return SCENARIOS[(lvl - 1) % SCENARIOS.length];
+  }
+
   public getLevelTitle(round = this.round): string {
     const lvl = this.getCurrentLevel(round);
-    return LEVEL_NAMES[(lvl - 1) % LEVEL_NAMES.length];
+    const scen = this.getScenario(round);
+    return `Sector ${String(lvl).padStart(2, '0')}: ${scen.title}`;
   }
 
   public getDifficultyScoreMult(): number {
-    if (this.difficulty === 'ultrahard') return 3.0;
-    if (this.difficulty === 'hard') return 1.75;
-    return 1.0;
+    const diffMult = this.difficulty === 'ultrahard' ? 3.0 : this.difficulty === 'hard' ? 1.75 : 1.0;
+    return diffMult * this.getScenario().scoreMult;
   }
 
   public addScore(basePoints: number): void {
@@ -369,10 +536,12 @@ export class GameState {
     this.totalBtcMined = 0.0550;
 
     this.ammo = 650;
-    this.turretRoster = ['rifle', 'rifle'];
+    this.turretSlots = GameState.createInitialSlots();
     this.turretCount = 2;
     this.rifleTier = 1;
     this.doctrine = 'balanced';
+    this.selectedTurretSlot = null;
+    this.activeLaserFenceCount = 0;
 
     this.gameSpeed = 1;
     this.activeEvent = 'none';
@@ -389,6 +558,7 @@ export class GameState {
     this.zombiesKilled = 0;
     this.zombiesRemainingInWave = 0;
     this.zombiesToSpawn = 0;
+    this.activeBoss = null;
     this.comboCount = 0;
     this.comboTimer = 0;
     this.maxCombo = 0;
@@ -397,11 +567,59 @@ export class GameState {
     this.overclockCooldown = 0;
     this.overclockActiveTimer = 0;
     this.weldCooldown = 0;
+    this.orbitalCooldown = 0;
     this.focusPingPos = null;
     this.focusPingTimer = 0;
     this.logs = [];
     this.recalcDerivedStats();
-    this.addLog('Simulation rebooted. Level 1 (Round 1/3) started!', 'info');
+    this.addLog('Simulation rebooted. Sector 01: Outpost Crossroads started!', 'info');
+  }
+
+  public jumpToSector(sectorNumber: number): void {
+    const targetSector = Math.max(1, Math.min(4, sectorNumber));
+    const currentDiff = this.difficulty;
+    const currVol = this.sfxVolume;
+    this.reset();
+    this.difficulty = currentDiff;
+    this.sfxVolume = currVol;
+    this.round = (targetSector - 1) * GameState.ROUNDS_PER_LEVEL + 1;
+
+    if (targetSector === 2) {
+      this.btcBalance = 0.14;
+      this.totalBtcMined = 0.14;
+      this.ammo = 950;
+      this.solarLevel = 2;
+      this.batteryLevel = 2;
+      this.deployTurret('flame', 0.036);
+      this.deployTurret('cryo', 0.038);
+    } else if (targetSector === 3) {
+      this.btcBalance = 0.22;
+      this.totalBtcMined = 0.22;
+      this.ammo = 1200;
+      this.solarLevel = 2;
+      this.batteryLevel = 3;
+      this.minerLevel = 2;
+      this.deployTurret('flame', 0.036);
+      this.deployTurret('cryo', 0.038);
+      this.deployTurret('railgun', 0.044);
+    } else if (targetSector === 4) {
+      this.btcBalance = 0.30;
+      this.totalBtcMined = 0.30;
+      this.ammo = 1500;
+      this.solarLevel = 3;
+      this.batteryLevel = 3;
+      this.minerLevel = 2;
+      this.deployTurret('flame', 0.036);
+      this.deployTurret('cryo', 0.038);
+      this.deployTurret('railgun', 0.044);
+      this.deployTurret('rifle', 0.028);
+    }
+
+    this.recalcDerivedStats();
+    this.batteryKwh = Number((this.batteryMaxKwh * 0.9).toFixed(1));
+    this.rollWaveEvent();
+    const scen = this.getScenario();
+    this.addLog(`🗺️ Deployed to ${this.getLevelTitle()} — ${scen.subtitle}`, 'energy');
   }
 
   public addLog(text: string, category: LogMessage['category'] = 'info'): void {
@@ -419,17 +637,70 @@ export class GameState {
     const capCount = this.activePerks.filter((id) => id === 'capacitor_banks').length;
     this.perkCooldownMult = Math.pow(0.75, capCount);
 
-    this.turretCount = this.turretRoster.length;
+    this.turretCount = this.turretSlots.filter((s) => s !== null).length;
     this.solarPeakKw = (14.0 + (this.solarLevel - 1) * 9.0) * this.perkSolarMult;
     this.batteryMaxKwh = 65.0 + (this.batteryLevel - 1) * 40.0;
     this.baseHashrateTHs = 140 + (this.minerLevel - 1) * 105;
     this.minerMaxKw = 6.0 + (this.minerLevel - 1) * 3.2;
   }
 
-  public deployTurret(type: TurretType): void {
-    if (this.turretRoster.length >= this.maxTurrets) return;
-    this.turretRoster.push(type);
-    this.turretCount = this.turretRoster.length;
+  public deployTurret(type: TurretType, cost = 0.028): number {
+    for (const slotIdx of SLOT_DEPLOY_ORDER) {
+      if (!this.turretSlots[slotIdx]) {
+        this.turretSlots[slotIdx] = {
+          id: slotIdx,
+          type,
+          tier: 1,
+          branch: 'none',
+          totalSpent: cost,
+        };
+        this.turretCount = this.turretSlots.filter((s) => s !== null).length;
+        return slotIdx;
+      }
+    }
+    return -1;
+  }
+
+  public getTurretUpgradeCost(slot: TurretSlot): number {
+    return slot.tier === 1 ? 0.032 : 0.055;
+  }
+
+  public upgradeTurretSlot(
+    slotIndex: number,
+    branch?: 'A' | 'B'
+  ): { ok: boolean; label?: string; cost?: number } {
+    const slot = this.turretSlots[slotIndex];
+    if (!slot || slot.tier >= 3) return { ok: false };
+    const cost = this.getTurretUpgradeCost(slot);
+    if (this.btcBalance < cost) return { ok: false };
+
+    if (slot.tier === 1) {
+      this.btcBalance -= cost;
+      slot.tier = 2;
+      slot.totalSpent += cost;
+      return { ok: true, label: `${TURRET_BRANCH_INFO[slot.type].baseName} Mk 2`, cost };
+    }
+
+    if (!branch) return { ok: false };
+    this.btcBalance -= cost;
+    slot.tier = 3;
+    slot.branch = branch;
+    slot.totalSpent += cost;
+    const info = TURRET_BRANCH_INFO[slot.type][branch];
+    return { ok: true, label: info.name, cost };
+  }
+
+  public sellTurretSlot(slotIndex: number): number {
+    const slot = this.turretSlots[slotIndex];
+    if (!slot) return 0;
+    const refund = Number((slot.totalSpent * 0.7).toFixed(4));
+    this.btcBalance += refund;
+    this.turretSlots[slotIndex] = null;
+    this.turretCount = this.turretSlots.filter((s) => s !== null).length;
+    if (this.selectedTurretSlot === slotIndex) {
+      this.selectedTurretSlot = null;
+    }
+    return refund;
   }
 
   public rollWaveEvent(): void {
@@ -463,7 +734,9 @@ export class GameState {
     }
   }
 
-  public getEffectiveCooldownMult(ability: 'napalm' | 'emp' | 'overclock' | 'weld'): number {
+  public getEffectiveCooldownMult(
+    ability: 'napalm' | 'emp' | 'overclock' | 'weld' | 'orbital'
+  ): number {
     let mult = this.perkCooldownMult;
     if (this.activeEvent === 'emp_storm' && (ability === 'emp' || ability === 'overclock')) {
       mult *= 0.65;
@@ -506,11 +779,17 @@ export class GameState {
       case 'ammo':
         return 0.0150;
       case 'turret':
-        return Number((0.0280 + (this.turretCount - 2) * 0.0140).toFixed(4));
+        return Number((0.0280 + Math.max(0, this.turretCount - 2) * 0.0140).toFixed(4));
       case 'turret_flame':
-        return Number((0.0360 + (this.turretCount - 2) * 0.0140).toFixed(4));
+        return Number((0.0360 + Math.max(0, this.turretCount - 2) * 0.0140).toFixed(4));
       case 'turret_railgun':
-        return Number((0.0440 + (this.turretCount - 2) * 0.0140).toFixed(4));
+        return Number((0.0440 + Math.max(0, this.turretCount - 2) * 0.0140).toFixed(4));
+      case 'turret_cryo':
+        return Number((0.0380 + Math.max(0, this.turretCount - 2) * 0.0140).toFixed(4));
+      case 'mines':
+        return 0.0140;
+      case 'laser_fence':
+        return 0.0220;
       case 'rifleUpgrade':
         return Number((0.0420 * Math.pow(1.45, this.rifleTier - 1)).toFixed(4));
       case 'solar':
@@ -532,6 +811,7 @@ export class GameState {
     this.overclockCooldown = Math.max(0, this.overclockCooldown - dt);
     this.overclockActiveTimer = Math.max(0, this.overclockActiveTimer - dt);
     this.weldCooldown = Math.max(0, this.weldCooldown - dt);
+    this.orbitalCooldown = Math.max(0, this.orbitalCooldown - dt);
 
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
@@ -549,18 +829,20 @@ export class GameState {
     const targetSun = this.phase === 'prep' ? 1.0 : 0.12;
     this.sunFactor += (targetSun - this.sunFactor) * Math.min(1, dt * 1.2);
 
+    const scen = this.getScenario();
     const eventSolarMult =
       this.activeEvent === 'solar_flare' ? 1.45 : this.activeEvent === 'emp_storm' ? 0.75 : 1.0;
-    this.currentSolarKw = this.solarPeakKw * this.sunFactor * eventSolarMult;
+    this.currentSolarKw = this.solarPeakKw * this.sunFactor * eventSolarMult * scen.solarMult;
 
     const doctrinePowerMult =
       this.doctrine === 'conserve' ? 1.35 : this.doctrine === 'overdrive' ? 1.5 : 1.0;
     const turretIdleKw = this.turretCount * 0.35 * doctrinePowerMult;
     const turretFiringKw = activeTurretFireCount * 0.85 * doctrinePowerMult;
+    const trapKw = this.activeLaserFenceCount * 0.65;
 
     const requestedMinerKw = this.minerMaxKw * this.minerThrottle;
 
-    this.currentLoadKw = turretIdleKw + turretFiringKw + (this.isBlackout ? 0 : requestedMinerKw);
+    this.currentLoadKw = turretIdleKw + turretFiringKw + trapKw + (this.isBlackout ? 0 : requestedMinerKw);
     this.netKw = this.currentSolarKw - this.currentLoadKw;
 
     const timeCompression = 0.22;
@@ -642,7 +924,12 @@ export class GameState {
     } else {
       this.effectiveHashrateTHs = Math.round(this.baseHashrateTHs * this.minerThrottle);
       const eventBtcMult = this.activeEvent === 'solar_flare' ? 1.25 : 1.0;
-      this.btcPerSecond = (this.effectiveHashrateTHs / 100) * 0.0021 * this.perkBtcMult * eventBtcMult;
+      this.btcPerSecond =
+        (this.effectiveHashrateTHs / 100) *
+        0.0021 *
+        this.perkBtcMult *
+        eventBtcMult *
+        scen.btcMult;
       const mined = this.btcPerSecond * dt;
       this.btcBalance += mined;
       this.totalBtcMined += mined;

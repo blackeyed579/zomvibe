@@ -33,6 +33,11 @@ const hud = new HudController(state, droneSystem, zombieSystem, sceneManager, sf
 // Unlock Web Audio cleanly on first Safari/mobile user gesture
 window.addEventListener('pointerdown', () => sfx.unlock(), { once: true, passive: true });
 
+// Apply initial sector biome lighting & weather
+const initScenario = state.getScenario();
+sceneManager.applyScenario(initScenario);
+combatFX.setWeatherMode(initScenario.weather);
+
 // Render initial backdrop frame & measure cold startup time + static draw calls
 baseCompound.update(0, state);
 sceneManager.update(0, state.sunFactor, state.isBlackout);
@@ -137,6 +142,31 @@ hud.setAbilityHandlers({
     );
     state.addLog('🛠️ Emergency Wall Weld restored +260 Perimeter HP!', 'energy');
   },
+
+  orbital: () => {
+    if (
+      state.orbitalCooldown > 0 ||
+      state.btcBalance < 0.028 ||
+      state.batteryKwh < 10 ||
+      state.isBlackout
+    ) {
+      return;
+    }
+    state.btcBalance -= 0.028;
+    state.batteryKwh = Math.max(0, state.batteryKwh - 10);
+    state.orbitalCooldown = 22 * state.getEffectiveCooldownMult('orbital');
+    const target = findBestClusterTarget();
+    const hits = zombieSystem.applyOrbitalStrike(target, state);
+    sceneManager.pulseDynamicLight(target, 0x38bdf8, 10, 36, 0.75);
+    sfx.playOrbitalBeam();
+    combatFX.spawnFloatingText(
+      target.clone().add(new THREE.Vector3(0, 2.8, 0)),
+      hits > 0 ? `🛰️ ION BEAM (${hits} VAPORIZED)` : '🛰️ ION BEAM STRIKE!',
+      '#22d3ee',
+      true
+    );
+    state.addLog(`🛰️ Orbital Ion Beam struck (${hits} hostiles vaporized, -10 kWh)!`, 'energy');
+  },
 });
 
 // Interactive 3D Battlefield Clicking (Detonate Explosive Fuel Barrels or Focus-Fire Ping)
@@ -191,7 +221,21 @@ canvas.addEventListener('pointerup', (e) => {
     return;
   }
 
-  // 3. Otherwise set AI Turret Focus-Fire Target Ping during combat
+  // 3. Check if player clicked an active Bastion Turret to inspect / upgrade / sell
+  const turretSlot = turretSystem.getBastionSlotAt(hit, 2.7);
+  if (turretSlot !== null) {
+    state.selectedTurretSlot = turretSlot;
+    sfx.playPing();
+    hud.forceUpdate();
+    return;
+  }
+
+  if (state.selectedTurretSlot !== null) {
+    state.selectedTurretSlot = null;
+    hud.forceUpdate();
+  }
+
+  // 4. Otherwise set AI Turret Focus-Fire Target Ping during combat
   if (state.phase === 'combat') {
     state.focusPingPos = { x: hit.x, z: hit.z };
     state.focusPingTimer = 8.0;
@@ -208,6 +252,7 @@ canvas.addEventListener('pointerup', (e) => {
 
 let lastTime = performance.now();
 let prevPhase: GameState['phase'] = state.phase;
+let activeScenarioId = initScenario.id;
 let prevPendingPerk = state.pendingPerkChoice;
 let prevPaused = state.isPaused;
 let prevCombo = 0;
@@ -294,10 +339,23 @@ function animate(now: number): void {
     }
   }
 
+  // Sync biome scenario lighting & weather when progressing into a new Sector
+  const currentScenario = state.getScenario();
+  if (currentScenario.id !== activeScenarioId) {
+    activeScenarioId = currentScenario.id;
+    sceneManager.applyScenario(currentScenario);
+    combatFX.setWeatherMode(currentScenario.weather);
+    hud.showSectorBanner(currentScenario);
+    state.addLog(`🗺️ Entered ${currentScenario.badge}: ${currentScenario.title}!`, 'info');
+  }
+
   // Clear Focus-Fire Ring when timer expires
   if (!state.focusPingPos) {
     combatFX.clearFocusPing();
   }
+
+  // Update active perimeter traps & report laser fence count for kW draw
+  state.activeLaserFenceCount = sceneManager.getCityEnv().updateTraps(dt);
 
   // Update AI turrets & get active firing count for power grid draw
   const firingCount = turretSystem.update(dt, state);

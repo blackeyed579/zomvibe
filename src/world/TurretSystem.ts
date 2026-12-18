@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameState, TurretType } from '../state/GameState';
+import { GameState, TurretBranch, TurretType } from '../state/GameState';
 import { SceneManager } from './SceneManager';
 import { ZombieEntity, ZombieSystem } from './ZombieSystem';
 import { SoundFX } from '../audio/SoundFX';
@@ -7,7 +7,10 @@ import { CombatFX } from './CombatFX';
 
 interface TurretNode {
   index: number;
+  slotIdx: number;
   type: TurretType;
+  tier: 1 | 2 | 3;
+  branch: TurretBranch;
   range: number;
   root: THREE.Group;
   head: THREE.Group;
@@ -17,6 +20,7 @@ interface TurretNode {
   statusLight: THREE.Mesh;
   pilotFlame?: THREE.Mesh;
   coilMat?: THREE.MeshBasicMaterial;
+  cryoRing?: THREE.Mesh;
   cooldown: number;
   dryClickCooldown: number;
   recoilOffset: number;
@@ -33,6 +37,7 @@ const FLAME_CONE_COS = Math.cos(FLAME_CONE_HALF_ANGLE_RAD);
 const FLAME_RANGE = 16.5;
 const RAILGUN_RANGE = 31.5;
 const RIFLE_RANGE = 24.0;
+const CRYO_RANGE = 22.0;
 
 export class TurretSystem {
   private sceneManager: SceneManager;
@@ -73,6 +78,14 @@ export class TurretSystem {
   private rifleCollarMat!: THREE.MeshBasicMaterial;
   private flameCollarMat!: THREE.MeshBasicMaterial;
   private railCollarMat!: THREE.MeshBasicMaterial;
+  private cryoCollarMat!: THREE.MeshBasicMaterial;
+  private cryoSlateMat!: THREE.MeshStandardMaterial;
+  private cryoFrostMat!: THREE.MeshStandardMaterial;
+  private cryoCoreMat!: THREE.MeshBasicMaterial;
+  private goldTrimMat!: THREE.MeshStandardMaterial;
+  private branchAMat!: THREE.MeshBasicMaterial;
+  private branchBMat!: THREE.MeshBasicMaterial;
+  private selectionRingMesh!: THREE.Mesh;
   private collarRingGeo!: THREE.RingGeometry;
   private flameRangeRingGeo!: THREE.RingGeometry;
   private flameRangeRingMat!: THREE.MeshBasicMaterial;
@@ -80,9 +93,6 @@ export class TurretSystem {
   // Matches the 8 Perimeter Wall Bastions at r = 13.5m
   public readonly turretRadius = 13.5;
   public readonly maxRange = RIFLE_RANGE;
-
-  // Symmetric deployment order so 2 towers = opposite sides, 4 = all 4 quadrants, 8 = full octagon
-  private readonly slotOrder = [0, 4, 2, 6, 1, 5, 3, 7];
 
   constructor(sceneManager: SceneManager, zombieSystem: ZombieSystem, sfx: SoundFX) {
     this.sceneManager = sceneManager;
@@ -119,6 +129,32 @@ export class TurretSystem {
       transparent: true,
       opacity: 0.88,
     });
+    this.cryoCollarMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+    });
+    this.cryoSlateMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3, metalness: 0.8 });
+    this.cryoFrostMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.25, metalness: 0.45 });
+    this.cryoCoreMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+    this.goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.32, metalness: 0.82 });
+    this.branchAMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    this.branchBMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+
+    const selRingGeo = new THREE.RingGeometry(1.18, 1.48, 28);
+    selRingGeo.rotateX(-Math.PI / 2);
+    const selRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    this.selectionRingMesh = new THREE.Mesh(selRingGeo, selRingMat);
+    this.selectionRingMesh.visible = false;
+    this.sceneManager.scene.add(this.selectionRingMesh);
+
     this.collarRingGeo = new THREE.RingGeometry(0.94, 1.14, 24);
     this.collarRingGeo.rotateX(-Math.PI / 2);
 
@@ -134,6 +170,22 @@ export class TurretSystem {
 
   public setCombatFX(fx: CombatFX): void {
     this.combatFX = fx;
+  }
+
+  public getBastionSlotAt(worldPoint: THREE.Vector3, maxDist = 2.6): number | null {
+    let bestSlot: number | null = null;
+    let bestDist = maxDist;
+    for (const t of this.turrets) {
+      const dist = Math.hypot(
+        worldPoint.x - t.root.position.x,
+        worldPoint.z - t.root.position.z
+      );
+      if (dist <= bestDist) {
+        bestDist = dist;
+        bestSlot = t.slotIdx;
+      }
+    }
+    return bestSlot;
   }
 
   private trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
@@ -169,7 +221,9 @@ export class TurretSystem {
   }
 
   private syncTurretMeshes(state: GameState): void {
-    const rosterKey = state.turretRoster.join(',');
+    const rosterKey = state.turretSlots
+      .map((s) => (s ? `${s.type}:${s.tier}:${s.branch}` : '_'))
+      .join(',');
     if (rosterKey === this.builtRosterKey && state.rifleTier === this.builtTier) {
       return;
     }
@@ -180,18 +234,14 @@ export class TurretSystem {
 
     // Persistent shared materials for instant zero-stall turret deploys
     const yokeMat = this.yokeMat;
-    const receiverColor =
-      state.rifleTier >= 3 ? 0xf59e0b : state.rifleTier === 2 ? 0x0284c7 : 0x64748b;
-    const rifleReceiverMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: receiverColor,
-        roughness: 0.32,
-        metalness: 0.75,
-      })
-    );
     const gunmetalMat = this.gunmetalMat;
     const ammoBoxMat = this.ammoBoxMat;
     const opticsLensMat = this.opticsLensMat;
+
+    // Per-tier rifle receiver mats
+    const rifleT1Mat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.34, metalness: 0.72 }));
+    const rifleT2Mat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3, metalness: 0.78 }));
+    const rifleT3Mat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.82 }));
 
     // Flamethrower materials
     const flameOrangeMat = this.flameOrangeMat;
@@ -208,6 +258,9 @@ export class TurretSystem {
     const baseRingGeo = this.trackGeo(new THREE.CylinderGeometry(0.82, 0.92, 0.28, 12));
     const armGeo = this.trackGeo(new THREE.BoxGeometry(0.18, 0.62, 0.48));
     const ledGeo = this.trackGeo(new THREE.SphereGeometry(0.13, 8, 8));
+    const chevronGeo = this.trackGeo(new THREE.BoxGeometry(0.98, 0.12, 0.22));
+    const crownHaloGeo = this.trackGeo(new THREE.TorusGeometry(0.46, 0.045, 6, 16));
+    crownHaloGeo.rotateX(Math.PI / 2);
 
     // Rifle geometries
     const rifleBodyGeo = this.trackGeo(new THREE.BoxGeometry(0.76, 0.56, 1.28));
@@ -241,10 +294,22 @@ export class TurretSystem {
     const scopeGeo = this.trackGeo(new THREE.CylinderGeometry(0.1, 0.12, 0.68, 10));
     scopeGeo.rotateX(Math.PI / 2);
 
-    const turretCount = state.turretRoster.length;
-    for (let i = 0; i < turretCount; i++) {
-      const type: TurretType = state.turretRoster[i] || 'rifle';
-      const slotIdx = this.slotOrder[i % this.slotOrder.length];
+    // Cryo-Tesla geometries
+    const cryoBodyGeo = this.trackGeo(new THREE.BoxGeometry(0.78, 0.54, 1.18));
+    const cryoSpireGeo = this.trackGeo(new THREE.CylinderGeometry(0.14, 0.28, 0.92, 10));
+    const cryoCellGeo = this.trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.86, 10));
+    const cryoEmitterGeo = this.trackGeo(new THREE.TorusGeometry(0.32, 0.048, 8, 16));
+    const cryoTipGeo = this.trackGeo(new THREE.OctahedronGeometry(0.2, 0));
+
+    let builtOrderIdx = 0;
+    for (let slotIdx = 0; slotIdx < state.turretSlots.length; slotIdx++) {
+      const slot = state.turretSlots[slotIdx];
+      if (!slot) continue;
+
+      const type: TurretType = slot.type;
+      const tier: 1 | 2 | 3 = slot.tier;
+      const branch: TurretBranch = slot.branch;
+      const i = builtOrderIdx++;
       const angle = (slotIdx / state.maxTurrets) * Math.PI * 2 + Math.PI / 8;
       const x = Math.cos(angle) * this.turretRadius;
       const z = Math.sin(angle) * this.turretRadius;
@@ -263,6 +328,8 @@ export class TurretSystem {
           ? this.flameCollarMat
           : type === 'railgun'
           ? this.railCollarMat
+          : type === 'cryo'
+          ? this.cryoCollarMat
           : this.rifleCollarMat;
       const collarRing = new THREE.Mesh(this.collarRingGeo, collarMat);
       collarRing.position.y = 0.04;
@@ -279,6 +346,21 @@ export class TurretSystem {
       rightYoke.position.set(0.48, -0.15, 0);
       head.add(leftYoke, rightYoke);
 
+      // Tier 2/3 armor trim & Evolution Branch Halo
+      if (tier >= 2) {
+        const armorBand = new THREE.Mesh(chevronGeo, this.goldTrimMat);
+        armorBand.position.set(0, -0.18, -0.25);
+        head.add(armorBand);
+      }
+      if (tier >= 3 && branch !== 'none') {
+        const halo = new THREE.Mesh(
+          crownHaloGeo,
+          branch === 'A' ? this.branchAMat : this.branchBMat
+        );
+        halo.position.set(0, 0.56, 0);
+        head.add(halo);
+      }
+
       const ledMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
       const statusLight = new THREE.Mesh(ledGeo, ledMat);
       statusLight.position.set(-0.18, 0.42, -0.35);
@@ -292,6 +374,7 @@ export class TurretSystem {
       const muzzlePoint = new THREE.Object3D();
       let pilotFlame: THREE.Mesh | undefined;
       let coilMat: THREE.MeshBasicMaterial | undefined;
+      let cryoRing: THREE.Mesh | undefined;
       let range = RIFLE_RANGE;
       let laserColor = 0x38bdf8;
       let laserOpacity = 0.38;
@@ -435,12 +518,47 @@ export class TurretSystem {
 
         muzzlePoint.position.set(0, 0.02, 2.95);
         head.add(muzzlePoint);
+      } else if (type === 'cryo') {
+        range = CRYO_RANGE;
+        laserColor = 0x22d3ee;
+        laserOpacity = 0.36;
+
+        const body = new THREE.Mesh(cryoBodyGeo, this.cryoSlateMat);
+        body.castShadow = true;
+        head.add(body);
+
+        for (const side of [-1, 1]) {
+          const cryoTank = new THREE.Mesh(cryoCellGeo, this.cryoFrostMat);
+          cryoTank.position.set(side * 0.54, 0.06, -0.05);
+          head.add(cryoTank);
+        }
+
+        const spire = new THREE.Mesh(cryoSpireGeo, this.cryoSlateMat);
+        spire.position.set(0, 0.52, 0.05);
+        head.add(spire);
+
+        cryoRing = new THREE.Mesh(cryoEmitterGeo, this.cryoCoreMat);
+        cryoRing.position.set(0, 0.72, 0.05);
+        head.add(cryoRing);
+
+        const crystal = new THREE.Mesh(cryoTipGeo, this.cryoCoreMat);
+        crystal.position.set(0, 1.05, 0.05);
+        head.add(crystal);
+
+        const emitterLens = new THREE.Mesh(cryoTipGeo, this.cryoCoreMat);
+        emitterLens.scale.set(0.8, 0.8, 1.4);
+        emitterLens.position.set(0, 0.04, 0.55);
+        barrelCluster.add(emitterLens);
+
+        muzzlePoint.position.set(0, 0.45, 1.25);
+        head.add(muzzlePoint);
       } else {
         // Default: Auto-Rifle / Twin Carbine / Rotary Gatling
         range = RIFLE_RANGE;
         laserColor = 0x38bdf8;
         laserOpacity = 0.38;
 
+        const rifleReceiverMat = tier >= 3 ? rifleT3Mat : tier === 2 ? rifleT2Mat : rifleT1Mat;
         const body = new THREE.Mesh(rifleBodyGeo, rifleReceiverMat);
         body.castShadow = true;
         head.add(body);
@@ -458,7 +576,7 @@ export class TurretSystem {
         lens.position.set(0.12, 0.41, 0.37);
         head.add(lens);
 
-        if (state.rifleTier === 1) {
+        if (tier === 1) {
           const shroudGeo = this.trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.75, 8));
           shroudGeo.rotateX(Math.PI / 2);
           const shroud = new THREE.Mesh(shroudGeo, yokeMat);
@@ -470,7 +588,7 @@ export class TurretSystem {
           const barrel = new THREE.Mesh(barrelGeo, gunmetalMat);
           barrel.position.z = 0.65;
           barrelCluster.add(barrel);
-        } else if (state.rifleTier === 2) {
+        } else if (tier === 2) {
           const barrelGeo = this.trackGeo(new THREE.CylinderGeometry(0.07, 0.07, 1.4, 8));
           barrelGeo.rotateX(Math.PI / 2);
           for (const xOff of [-0.18, 0.18]) {
@@ -503,7 +621,7 @@ export class TurretSystem {
           barrelCluster.add(clamp);
         }
 
-        muzzlePoint.position.set(0, 0.02, state.rifleTier >= 3 ? 2.15 : 2.05);
+        muzzlePoint.position.set(0, 0.02, tier >= 3 ? 2.15 : 2.05);
         head.add(muzzlePoint);
       }
 
@@ -531,7 +649,10 @@ export class TurretSystem {
 
       this.turrets.push({
         index: i,
+        slotIdx,
         type,
+        tier,
+        branch,
         range,
         root,
         head,
@@ -541,6 +662,7 @@ export class TurretSystem {
         statusLight,
         pilotFlame,
         coilMat,
+        cryoRing,
         cooldown: Math.random() * 0.2,
         dryClickCooldown: 0,
         recoilOffset: 0,
@@ -557,6 +679,7 @@ export class TurretSystem {
     const tz = turret.root.position.z;
 
     for (const z of this.zombieSystem.zombies) {
+      if (z.hp <= 0 || z.burrowTimer > 0) continue;
       const zx = z.group.position.x;
       const zz = z.group.position.z;
       const distToTurret = Math.hypot(tx - zx, tz - zz);
@@ -566,12 +689,20 @@ export class TurretSystem {
       let score: number;
 
       if (turret.type === 'railgun') {
-        // Long-range avenue sniper: prioritize Bosses, Brutes, highest-HP targets, or Focus Ping
-        score = -z.hp + distToCenter * 0.5;
-        if (z.isBoss) score -= 10000;
-        else if (z.kind === 'brute') score -= 2000;
+        // Long-range avenue sniper: prioritize Bosses, Necros, Sappers, Spitters, Brutes
+        score = -z.hp * 0.35 + distToCenter * 0.5;
+        if (z.isBoss) score -= 15000;
+        else if (z.kind === 'necro') score -= 8500;
+        else if (z.kind === 'sapper') score -= 5500;
+        else if (z.kind === 'spitter') score -= 3500;
+        else if (z.kind === 'brute') score -= 2200;
+      } else if (turret.type === 'cryo') {
+        score = distToCenter + distToTurret * 0.2;
+        if (z.slowTimer <= 0.15) score -= 6.5;
+        if (z.kind === 'sapper' || z.kind === 'runner' || z.kind === 'tunneler') score -= 3.5;
       } else {
         score = distToCenter + distToTurret * 0.25;
+        if (z.kind === 'sapper') score -= 4.0;
       }
 
       if (ping) {
@@ -675,39 +806,74 @@ export class TurretSystem {
     const nowMs = performance.now();
     const isOverclocked = state.overclockActiveTimer > 0;
 
-    // Rifle cadence & damage
-    const rifleIntervalBase = Math.max(0.10, 0.33 - (state.rifleTier - 1) * 0.04);
-    const doctrineInterval =
-      state.doctrine === 'conserve'
-        ? rifleIntervalBase * 1.45
-        : state.doctrine === 'overdrive'
-        ? rifleIntervalBase * 0.68
-        : rifleIntervalBase;
-    const rifleFireInterval = isOverclocked ? doctrineInterval * 0.5 : doctrineInterval;
-
-    const rifleBaseDamage = 25 * Math.pow(1.35, state.rifleTier - 1);
-    const doctrineDamage =
-      state.doctrine === 'conserve'
-        ? rifleBaseDamage * 1.45
-        : state.doctrine === 'overdrive'
-        ? rifleBaseDamage * 0.92
-        : rifleBaseDamage;
-    const rifleShotDamage =
-      (isOverclocked ? doctrineDamage * 1.25 : doctrineDamage) * state.perkDamageMult;
-
-    const flamePulseInterval = isOverclocked ? 0.12 : 0.24;
-    const flamePulseDamage = 48 * 0.24 * state.perkDamageMult;
-
-    const railFireInterval = isOverclocked ? 0.675 : 1.35;
-    const railShotDamage = 135 * Math.pow(1.25, state.rifleTier - 1) * state.perkDamageMult;
+    // Update golden selection highlight ring under selected bastion turret
+    if (state.selectedTurretSlot !== null && state.turretSlots[state.selectedTurretSlot]) {
+      const angle = (state.selectedTurretSlot / state.maxTurrets) * Math.PI * 2 + Math.PI / 8;
+      this.selectionRingMesh.position.set(
+        Math.cos(angle) * this.turretRadius,
+        1.81,
+        Math.sin(angle) * this.turretRadius
+      );
+      const pulse = 1 + Math.sin(nowMs * 0.008) * 0.08;
+      this.selectionRingMesh.scale.set(pulse, 1, pulse);
+      this.selectionRingMesh.visible = true;
+    } else {
+      this.selectionRingMesh.visible = false;
+    }
 
     for (const t of this.turrets) {
       t.cooldown = Math.max(0, t.cooldown - dt);
       t.dryClickCooldown = Math.max(0, t.dryClickCooldown - dt);
 
+      // Compute per-turret stats from individual Tier (1..3) + Evolution Branch (A/B)
+      const effectiveRifleTier = Math.max(t.tier, state.rifleTier);
+      const rifleIntervalBase = Math.max(0.08, 0.33 - (effectiveRifleTier - 1) * 0.045);
+      const doctrineInterval =
+        state.doctrine === 'conserve'
+          ? rifleIntervalBase * 1.45
+          : state.doctrine === 'overdrive'
+          ? rifleIntervalBase * 0.68
+          : rifleIntervalBase;
+      const branchRifleInterval = t.branch === 'A' ? doctrineInterval * 0.65 : doctrineInterval;
+      const rifleFireInterval = isOverclocked ? branchRifleInterval * 0.5 : branchRifleInterval;
+
+      const rifleBaseDamage = 25 * Math.pow(1.4, effectiveRifleTier - 1);
+      const doctrineDamage =
+        state.doctrine === 'conserve'
+          ? rifleBaseDamage * 1.45
+          : state.doctrine === 'overdrive'
+          ? rifleBaseDamage * 0.92
+          : rifleBaseDamage;
+      const branchRifleDamage =
+        t.branch === 'B'
+          ? doctrineDamage * 1.65
+          : t.branch === 'A'
+          ? doctrineDamage * 0.85
+          : doctrineDamage;
+      const rifleShotDamage =
+        (isOverclocked ? branchRifleDamage * 1.25 : branchRifleDamage) * state.perkDamageMult;
+
+      const flamePulseInterval = isOverclocked ? 0.12 : 0.24;
+      const flameBaseDps =
+        48 * Math.pow(1.38, t.tier - 1) * (t.branch === 'B' ? 1.7 : 1.0) * state.perkDamageMult;
+
+      const railFireInterval = isOverclocked ? 0.675 : t.tier >= 2 ? 1.18 : 1.35;
+      const railShotDamage =
+        135 *
+        Math.pow(1.3, t.tier - 1) *
+        (t.branch === 'A' ? 1.4 : 1.0) *
+        state.perkDamageMult;
+
+      const cryoFireInterval = isOverclocked ? 0.65 : Math.max(0.85, 1.15 - (t.tier - 1) * 0.12);
+
       // Recover barrel recoil smoothly
       t.recoilOffset = Math.max(0, t.recoilOffset - dt * 1.8);
       t.barrelCluster.position.z = t.barrelRestZ - t.recoilOffset;
+
+      if (t.cryoRing) {
+        t.cryoRing.rotation.z += dt * (state.isBlackout ? 0.4 : 3.6);
+        t.cryoRing.rotation.x += dt * (state.isBlackout ? 0.2 : 1.3);
+      }
 
       // Animate class-specific idle accents
       if (t.pilotFlame) {
@@ -743,9 +909,17 @@ export class TurretSystem {
         ledMat.color.setHex(pulseGold ? 0xfbbf24 : 0x38bdf8);
       } else {
         const lowEnergyForRail = t.type === 'railgun' && state.batteryKwh < 0.35;
+        const lowEnergyForCryo = t.type === 'cryo' && state.batteryKwh < 0.22;
+        const needsAmmo = t.type !== 'cryo' && state.ammo <= 0;
         const readyHex =
-          t.type === 'flame' ? 0xf97316 : t.type === 'railgun' ? 0xa855f7 : 0x10b981;
-        ledMat.color.setHex(state.ammo <= 0 || lowEnergyForRail ? 0xf59e0b : readyHex);
+          t.type === 'flame'
+            ? 0xf97316
+            : t.type === 'railgun'
+            ? 0xa855f7
+            : t.type === 'cryo'
+            ? 0x22d3ee
+            : 0x10b981;
+        ledMat.color.setHex(needsAmmo || lowEnergyForRail || lowEnergyForCryo ? 0xf59e0b : readyHex);
       }
 
       const target = this.findTarget(t, state);
@@ -764,7 +938,7 @@ export class TurretSystem {
       aimPoint.y += 1.35;
       t.head.lookAt(aimPoint);
 
-      if (t.type === 'rifle' && state.rifleTier >= 3) {
+      if (t.type === 'rifle' && effectiveRifleTier >= 3) {
         t.barrelCluster.rotation.z += dt * (isOverclocked ? 28 : 18);
       }
 
@@ -778,7 +952,11 @@ export class TurretSystem {
 
       if (t.cooldown > 0) continue;
 
-      if (state.ammo <= 0 || (t.type === 'railgun' && state.batteryKwh < 0.35)) {
+      if (
+        (t.type !== 'cryo' && state.ammo <= 0) ||
+        (t.type === 'railgun' && state.batteryKwh < 0.35) ||
+        (t.type === 'cryo' && state.batteryKwh < 0.22)
+      ) {
         if (t.dryClickCooldown <= 0) {
           this.sfx.playDryClick();
           t.dryClickCooldown = 0.8;
@@ -786,9 +964,12 @@ export class TurretSystem {
         continue;
       }
 
-      state.ammo = Math.max(0, state.ammo - 1);
+      if (t.type !== 'cryo') {
+        state.ammo = Math.max(0, state.ammo - 1);
+      }
       firingTurretCount++;
       this.tmpAimDir.subVectors(aimPoint, startPos).normalize();
+      const isFrozenTarget = target.slowTimer > 0;
 
       if (t.type === 'flame') {
         t.cooldown = flamePulseInterval;
@@ -796,17 +977,26 @@ export class TurretSystem {
 
         if (this.combatFX) {
           this.combatFX.spawnFlameJet(startPos, this.tmpAimDir, FLAME_RANGE);
+          if (t.branch === 'A' && Math.random() < 0.35) {
+            this.combatFX.spawnFirePatch(target.group.position.x, target.group.position.z, 5.5);
+          }
         } else {
           this.sceneManager.spawnParticles(startPos, 0xf97316, 4);
         }
         this.sceneManager.spawnMuzzleFlash(startPos, 0xf97316);
 
+        // Thermal Shock synergy: frozen zombies take 1.4x (or 2.0x on Thermite Lance)
+        const thermalMult = isFrozenTarget ? (t.branch === 'B' ? 2.0 : 1.4) : 1.0;
+        if (isFrozenTarget && Math.random() < 0.35) {
+          this.combatFX?.spawnFloatingText?.(aimPoint, '🔥 THERMAL SHOCK!', '#38bdf8', true);
+        }
+
         this.zombieSystem.applyFlameCone(
           startPos,
           this.tmpAimDir,
           FLAME_RANGE,
-          Math.cos(FLAME_CONE_HALF_ANGLE_RAD),
-          48 * state.perkDamageMult,
+          FLAME_CONE_COS,
+          flameBaseDps * thermalMult,
           flamePulseInterval,
           state
         );
@@ -817,14 +1007,21 @@ export class TurretSystem {
         t.cooldown = railFireInterval;
         t.recoilOffset = 0.28;
 
+        const maxPierce = t.branch === 'A' ? 7 : t.branch === 'B' ? 5 : 4;
+        const railThermalMult = isFrozenTarget ? 1.4 : 1.0;
         const beamEnd = this.zombieSystem.applyRailgunLine(
           startPos,
           this.tmpAimDir,
           RAILGUN_RANGE,
-          railShotDamage,
-          4,
+          railShotDamage * railThermalMult,
+          maxPierce,
           state
         );
+
+        if (t.branch === 'B') {
+          target.stunTimer = Math.max(target.stunTimer, 1.6);
+          this.combatFX?.spawnLightningArc?.(startPos, aimPoint, 0.25);
+        }
 
         if (this.combatFX) {
           this.combatFX.spawnRailBeam(startPos, beamEnd);
@@ -836,6 +1033,26 @@ export class TurretSystem {
         this.sceneManager.spawnMuzzleFlash(startPos, 0x38bdf8);
         this.sceneManager.spawnParticles(aimPoint, 0xa855f7, 8);
         this.sfx.playRailgunCrack();
+      } else if (t.type === 'cryo') {
+        state.batteryKwh = Math.max(0, state.batteryKwh - 0.22);
+        t.cooldown = cryoFireInterval;
+        t.recoilOffset = 0.1;
+
+        const maxChains = t.branch === 'B' ? 6 : t.tier >= 2 ? 4 : 3;
+        const slowSec = t.branch === 'A' ? 5.2 : 3.6;
+        const cryoDmg = 34 * Math.pow(1.35, t.tier - 1) * state.perkDamageMult;
+
+        this.combatFX?.spawnCryoArc?.(startPos, aimPoint);
+        this.sceneManager.spawnMuzzleFlash(startPos, 0x22d3ee);
+        this.zombieSystem.applyCryoChain(
+          target,
+          maxChains,
+          cryoDmg,
+          slowSec,
+          t.branch === 'A',
+          state
+        );
+        this.sfx.playCryoArc();
       } else {
         // Auto-Rifle / Twin Carbine / Rotary Gatling
         t.cooldown = rifleFireInterval;
@@ -843,10 +1060,10 @@ export class TurretSystem {
 
         const tracerColor = isOverclocked
           ? 0x38bdf8
-          : state.rifleTier >= 3
+          : effectiveRifleTier >= 3
           ? 0xff9500
           : 0xffb703;
-        const thickTracer = isOverclocked || state.rifleTier >= 3;
+        const thickTracer = isOverclocked || effectiveRifleTier >= 3 || t.branch === 'B';
 
         if (this.combatFX) {
           this.combatFX.spawnTracerBolt(startPos, aimPoint, tracerColor, thickTracer);
@@ -861,14 +1078,18 @@ export class TurretSystem {
           this.tmpSmokePos.copy(startPos).addScaledVector(this.tmpAimDir, 0.42);
           this.combatFX.spawnSmokePuff(this.tmpSmokePos, 2, 0.92);
         } else {
-          this.spawnTracer(startPos, aimPoint, state.rifleTier);
+          this.spawnTracer(startPos, aimPoint, effectiveRifleTier);
         }
 
         this.sceneManager.spawnMuzzleFlash(startPos, tracerColor);
 
-        const critChance = 0.18 + state.perkCritBonus;
+        const critChance = 0.18 + state.perkCritBonus + (t.branch === 'A' ? 0.10 : 0);
         const isCrit = Math.random() < critChance;
-        const finalDamage = isCrit ? rifleShotDamage * 1.9 : rifleShotDamage;
+        const armorApMult =
+          t.branch === 'B' && (target.isBoss || target.kind === 'brute') ? 1.35 : 1.0;
+        const thermalMult = isFrozenTarget ? 1.4 : 1.0;
+        const finalDamage =
+          (isCrit ? rifleShotDamage * 1.9 : rifleShotDamage) * armorApMult * thermalMult;
 
         if (isCrit) {
           this.sceneManager.spawnParticles(aimPoint, 0xfef08a, 12);
@@ -883,7 +1104,7 @@ export class TurretSystem {
         } else {
           this.sceneManager.spawnParticles(aimPoint, tracerColor, 7);
           if (
-            state.rifleTier >= 3 ||
+            effectiveRifleTier >= 3 ||
             isOverclocked ||
             target.kind === 'brute' ||
             Math.random() < 0.25
@@ -897,7 +1118,7 @@ export class TurretSystem {
           }
         }
 
-        this.sfx.playRifleShot(state.rifleTier);
+        this.sfx.playRifleShot(effectiveRifleTier);
         this.zombieSystem.damageZombie(target, finalDamage, state);
       }
     }

@@ -23,6 +23,8 @@ export class SoundFX {
   private lastRailMs = 0;
   private lastExplosionMs = 0;
   private lastComboMs = 0;
+  private lastCryoMs = 0;
+  private lastNecroMs = 0;
 
   public unlock(): void {
     try {
@@ -576,5 +578,121 @@ export class SoundFX {
     oGain.connect(out);
     osc.start(now);
     osc.stop(now + 0.3);
+  }
+
+  public playCryoArc(): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastCryoMs < 110) return;
+    const audio = this.ensureContext();
+    if (!audio) return;
+    this.lastCryoMs = nowMs;
+    const { ctx, out } = audio;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1450, now);
+    osc.frequency.exponentialRampToValueAtTime(720, now + 0.09);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  public playOrbitalBeam(): void {
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, out } = audio;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(180, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.72);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.8);
+
+    const hi = ctx.createOscillator();
+    const hiGain = ctx.createGain();
+    hi.type = 'sine';
+    hi.frequency.setValueAtTime(860, now);
+    hi.frequency.exponentialRampToValueAtTime(320, now + 0.55);
+    hiGain.gain.setValueAtTime(0.1, now);
+    hiGain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+    hi.connect(hiGain);
+    hiGain.connect(out);
+    hi.start(now);
+    hi.stop(now + 0.62);
+  }
+
+  public playSapperBlast(): void {
+    const audio = this.ensureContext();
+    if (!audio || !this.blastNoiseBuffer) return;
+    const { ctx, out } = audio;
+    const now = ctx.currentTime;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.blastNoiseBuffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(620, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.19, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    src.connect(lp);
+    lp.connect(gain);
+    gain.connect(out);
+    src.start(now);
+  }
+
+  public playNecroChant(): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastNecroMs < 800) return;
+    const audio = this.ensureContext();
+    if (!audio) return;
+    this.lastNecroMs = nowMs;
+    const { ctx, out } = audio;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.linearRampToValueAtTime(125, now + 0.45);
+    gain.gain.setValueAtTime(0.1, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.52);
+  }
+
+  public playTurretEvolve(): void {
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, out } = audio;
+    const now = ctx.currentTime;
+    const notes = [440, 554.37, 659.25];
+    notes.forEach((freq, i) => {
+      const t = now + i * 0.065;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.1, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    });
   }
 }

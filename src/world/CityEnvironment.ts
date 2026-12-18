@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ScenarioConfig } from '../state/GameState';
 import { ProceduralTextures } from './ProceduralTextures';
 
 interface StreetLightRig {
@@ -81,6 +82,23 @@ interface SupplyCrateRig {
   disposables: Array<{ dispose(): void }>;
 }
 
+export interface ActiveLaserFence {
+  group: THREE.Group;
+  beamMat: THREE.MeshBasicMaterial;
+  x: number;
+  z: number;
+  laneAngle: number;
+  halfWidth: number;
+  life: number;
+}
+
+interface ActiveMine {
+  group: THREE.Group;
+  ringMat: THREE.MeshBasicMaterial;
+  x: number;
+  z: number;
+}
+
 export class CityEnvironment {
   private root = new THREE.Group();
   private textures: ProceduralTextures;
@@ -93,6 +111,16 @@ export class CityEnvironment {
   private barrelBeaconMats: THREE.MeshBasicMaterial[] = [];
   public explosiveBarrels: ExplosiveBarrel[] = [];
   public activeSupplyCrate: ActiveSupplyCrate | null = null;
+  private roadMat!: THREE.MeshStandardMaterial;
+  private sidewalkMat!: THREE.MeshStandardMaterial;
+  private roofMat!: THREE.MeshStandardMaterial;
+  private bridgeBlockades: THREE.Group[] = [];
+  private activeMines: ActiveMine[] = [];
+  private activeFences: ActiveLaserFence[] = [];
+  private mineDiscGeo?: THREE.CylinderGeometry;
+  private mineRingGeo?: THREE.RingGeometry;
+  private fencePostTrapGeo?: THREE.CylinderGeometry;
+  private fenceBeamGeo?: THREE.CylinderGeometry;
   private supplyCrateRig: SupplyCrateRig | null = null;
   private supplyParachuteTex?: THREE.CanvasTexture;
   private supplyBoxGeo?: THREE.BoxGeometry;
@@ -125,6 +153,7 @@ export class CityEnvironment {
     this.buildCityBlocks();
     this.buildUrbanPropsAndVehicles();
     this.buildExplosiveBarrels();
+    this.buildBridgeBlockades();
     scene.add(this.root);
   }
 
@@ -708,14 +737,15 @@ export class CityEnvironment {
 
   private buildAvenuesAndCrosswalks(): void {
     // Realistic weathered PBR asphalt with stone-aggregate bump map & wet specular sheen
-    const asphaltMat = new THREE.MeshStandardMaterial({
+    this.roadMat = new THREE.MeshStandardMaterial({
       map: this.textures.asphalt,
       bumpMap: this.textures.asphaltBump,
       bumpScale: 0.06,
       roughness: 0.68,
       metalness: 0.14,
     });
-    const sidewalkMat = new THREE.MeshStandardMaterial({
+    const asphaltMat = this.roadMat;
+    this.sidewalkMat = new THREE.MeshStandardMaterial({
       map: this.textures.concrete,
       bumpMap: this.textures.concreteBump,
       bumpScale: 0.04,
@@ -723,6 +753,7 @@ export class CityEnvironment {
       roughness: 0.82,
       metalness: 0.08,
     });
+    const sidewalkMat = this.sidewalkMat;
     const yellowLineMat = new THREE.MeshStandardMaterial({
       color: 0xd9a826,
       roughness: 0.72,
@@ -1633,7 +1664,7 @@ export class CityEnvironment {
     const coolNightTex = this.createBuildingEmissiveTexture('#28313d', '#7dd3fc', '#ffd166');
     const brickNightTex = this.createBuildingEmissiveTexture('#46312d', '#ffd166', '#7dd3fc');
 
-    const charredRoofMat = new THREE.MeshStandardMaterial({
+    this.roofMat = new THREE.MeshStandardMaterial({
       map: this.textures.concrete,
       bumpMap: this.textures.concreteBump,
       bumpScale: 0.05,
@@ -1641,6 +1672,7 @@ export class CityEnvironment {
       roughness: 0.92,
       metalness: 0.1,
     });
+    const charredRoofMat = this.roofMat;
     const rubbleMat = new THREE.MeshStandardMaterial({
       color: 0x4b5563,
       roughness: 0.92,
@@ -2711,5 +2743,215 @@ export class CityEnvironment {
         rig.crateMat.emissiveIntensity = 0.42 + Math.sin(nowSec * 4.0) * 0.18;
       }
     }
+  }
+
+  private buildBridgeBlockades(): void {
+    const barrierGeo = new THREE.BoxGeometry(8.8, 1.35, 1.1);
+    const barrierMat = new THREE.MeshStandardMaterial({
+      color: 0x292524,
+      roughness: 0.86,
+      metalness: 0.25,
+    });
+    const laserMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.82,
+    });
+    const beamGeo = new THREE.BoxGeometry(8.4, 0.14, 0.14);
+
+    for (const lane of [1, 3]) {
+      const ang = (lane * Math.PI) / 2;
+      const g = new THREE.Group();
+      g.position.set(Math.cos(ang) * 25.0, 0, Math.sin(ang) * 25.0);
+      g.rotation.y = Math.atan2(Math.cos(ang), Math.sin(ang));
+
+      const wall = new THREE.Mesh(barrierGeo, barrierMat);
+      wall.position.y = 0.68;
+      wall.receiveShadow = true;
+      g.add(wall);
+
+      for (const yOff of [1.55, 1.95]) {
+        const beam = new THREE.Mesh(beamGeo, laserMat);
+        beam.position.y = yOff;
+        g.add(beam);
+      }
+      g.visible = false;
+      this.root.add(g);
+      this.bridgeBlockades.push(g);
+    }
+  }
+
+  public applyScenario(scenario: ScenarioConfig): void {
+    const showBlockades = scenario.id === 'bridge';
+    for (const b of this.bridgeBlockades) {
+      b.visible = showBlockades;
+    }
+    if (scenario.id === 'blizzard') {
+      this.roadMat.color.setHex(0xb8cde0);
+      this.sidewalkMat.color.setHex(0x9fb8cf);
+      this.roofMat.color.setHex(0x7c97b2);
+    } else if (scenario.id === 'bridge') {
+      this.roadMat.color.setHex(0x8c7065);
+      this.sidewalkMat.color.setHex(0x69534c);
+      this.roofMat.color.setHex(0x3a2622);
+    } else if (scenario.id === 'toxic') {
+      this.roadMat.color.setHex(0x6e856d);
+      this.sidewalkMat.color.setHex(0x556b54);
+      this.roofMat.color.setHex(0x253827);
+    } else {
+      this.roadMat.color.setHex(0xffffff);
+      this.sidewalkMat.color.setHex(0x6b7788);
+      this.roofMat.color.setHex(0x262b33);
+    }
+  }
+
+  public deployMinePack(activeLanes: number[]): number {
+    if (this.activeMines.length >= 12) return 0;
+    this.mineDiscGeo ??= new THREE.CylinderGeometry(0.45, 0.52, 0.14, 12);
+    this.mineRingGeo ??= new THREE.RingGeometry(0.55, 0.72, 16);
+    this.mineRingGeo.rotateX(-Math.PI / 2);
+
+    const discMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.45,
+      metalness: 0.7,
+    });
+    let placed = 0;
+    for (let i = 0; i < 3 && this.activeMines.length < 12; i++) {
+      const lane = activeLanes[(this.activeMines.length + i) % activeLanes.length];
+      const ang = (lane * Math.PI) / 2;
+      const dist = 17.5 + ((this.activeMines.length + i) % 3) * 2.1;
+      const lat = (((this.activeMines.length + i) % 3) - 1) * 1.9;
+      const mx = Math.cos(ang) * dist - Math.sin(ang) * lat;
+      const mz = Math.sin(ang) * dist + Math.cos(ang) * lat;
+
+      const tooClose = this.activeMines.some((m) => Math.hypot(m.x - mx, m.z - mz) < 1.6);
+      if (tooClose) continue;
+
+      const group = new THREE.Group();
+      group.position.set(mx, 0.05, mz);
+      const disc = new THREE.Mesh(this.mineDiscGeo, discMat);
+      disc.position.y = 0.07;
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const ring = new THREE.Mesh(this.mineRingGeo, ringMat);
+      ring.position.y = 0.02;
+      group.add(disc, ring);
+      this.root.add(group);
+      this.activeMines.push({ group, ringMat, x: mx, z: mz });
+      placed++;
+    }
+    return placed;
+  }
+
+  public checkMineTrigger(zx: number, zz: number): { x: number; z: number } | null {
+    for (let i = this.activeMines.length - 1; i >= 0; i--) {
+      const m = this.activeMines[i];
+      if (Math.hypot(m.x - zx, m.z - zz) <= 2.3) {
+        this.root.remove(m.group);
+        m.ringMat.dispose();
+        this.activeMines.splice(i, 1);
+        return { x: m.x, z: m.z };
+      }
+    }
+    return null;
+  }
+
+  public deployLaserFence(activeLanes: number[]): boolean {
+    if (this.activeFences.length >= activeLanes.length) return false;
+    const usedAngles = new Set(this.activeFences.map((f) => Math.round(f.laneAngle * 100)));
+    const targetLane =
+      activeLanes.find((l) => !usedAngles.has(Math.round(((l * Math.PI) / 2) * 100))) ??
+      activeLanes[0];
+    const ang = (targetLane * Math.PI) / 2;
+    const dist = 19.2;
+    const fx = Math.cos(ang) * dist;
+    const fz = Math.sin(ang) * dist;
+
+    this.fencePostTrapGeo ??= new THREE.CylinderGeometry(0.14, 0.18, 1.4, 8);
+    this.fenceBeamGeo ??= new THREE.CylinderGeometry(0.055, 0.055, 7.6, 8);
+    this.fenceBeamGeo.rotateX(Math.PI / 2);
+
+    const postMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      metalness: 0.8,
+      roughness: 0.3,
+    });
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xe879f9,
+      transparent: true,
+      opacity: 0.85,
+    });
+
+    const group = new THREE.Group();
+    group.position.set(fx, 0, fz);
+    group.rotation.y = ang;
+
+    for (const side of [-3.8, 3.8]) {
+      const post = new THREE.Mesh(this.fencePostTrapGeo, postMat);
+      post.position.set(0, 0.7, side);
+      group.add(post);
+    }
+    for (const yBeam of [0.45, 0.85, 1.2]) {
+      const beam = new THREE.Mesh(this.fenceBeamGeo, beamMat);
+      beam.position.set(0, yBeam, 0);
+      group.add(beam);
+    }
+
+    this.root.add(group);
+    this.activeFences.push({
+      group,
+      beamMat,
+      x: fx,
+      z: fz,
+      laneAngle: ang,
+      halfWidth: 4.0,
+      life: 40,
+    });
+    return true;
+  }
+
+  public getActiveLaserFences(): ReadonlyArray<ActiveLaserFence> {
+    return this.activeFences;
+  }
+
+  public updateTraps(dt: number): number {
+    const nowSec = performance.now() * 0.001;
+    const blink = 0.45 + 0.55 * Math.abs(Math.sin(nowSec * 5.2));
+    for (const m of this.activeMines) {
+      m.ringMat.opacity = blink;
+    }
+
+    for (let i = this.activeFences.length - 1; i >= 0; i--) {
+      const f = this.activeFences[i];
+      f.life -= dt;
+      if (f.life <= 0) {
+        this.root.remove(f.group);
+        f.beamMat.dispose();
+        this.activeFences.splice(i, 1);
+      } else {
+        const pulse = 0.7 + 0.3 * Math.sin(nowSec * 14 + i);
+        f.beamMat.opacity = f.life < 4 ? (f.life / 4) * 0.85 : pulse * 0.88;
+      }
+    }
+    return this.activeFences.length;
+  }
+
+  public clearTraps(): void {
+    this.clearSupplyCrate();
+    for (const m of this.activeMines) {
+      this.root.remove(m.group);
+      m.ringMat.dispose();
+    }
+    this.activeMines = [];
+    for (const f of this.activeFences) {
+      this.root.remove(f.group);
+      f.beamMat.dispose();
+    }
+    this.activeFences = [];
   }
 }

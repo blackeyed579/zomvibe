@@ -835,6 +835,8 @@ html {
 .shop-btn.cat-weapon { border-left-color: #f97316; }
 .shop-btn.cat-flame { border-left-color: #ef4444; }
 .shop-btn.cat-railgun { border-left-color: #22d3ee; }
+.shop-btn.cat-cryo { border-left-color: #38bdf8; }
+.shop-btn.cat-trap { border-left-color: #e879f9; }
 .shop-btn.cat-solar { border-left-color: #0ea5e9; }
 .shop-btn.cat-battery { border-left-color: #10b981; }
 .shop-btn.cat-btc { border-left-color: #f59e0b; }
@@ -1118,6 +1120,16 @@ html {
   transform: translateY(-2px) scale(1.04);
 }
 
+.ability-orbital {
+  border-color: rgba(34, 211, 238, 0.85);
+  color: #22d3ee;
+  box-shadow: 0 6px 18px rgba(34, 211, 238, 0.28);
+}
+.ability-orbital:hover:not(:disabled) {
+  box-shadow: 0 0 24px rgba(56, 189, 248, 0.72);
+  transform: translateY(-2px) scale(1.04);
+}
+
 .ability-btn:disabled {
   opacity: 0.56;
   filter: saturate(0.75);
@@ -1194,6 +1206,298 @@ html {
 .ability-weld .ability-name {
   color: #6ee7b7;
   border-color: rgba(16, 185, 129, 0.42);
+}
+.ability-orbital .ability-name {
+  color: #a5f3fc;
+  border-color: rgba(34, 211, 238, 0.48);
+}
+
+/* BOSS HP BAR & SECTOR TRANSITION BANNER */
+#hud-boss-bar {
+  min-width: min(360px, 86vw);
+  max-width: 440px;
+  background: rgba(15, 10, 18, 0.9);
+  border: 1px solid rgba(239, 68, 68, 0.7);
+  border-radius: 7px;
+  padding: 6px 10px;
+  box-shadow: 0 8px 24px rgba(220, 38, 38, 0.32);
+  backdrop-filter: blur(8px);
+}
+
+.boss-bar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+
+.boss-title {
+  color: #fecaca;
+  letter-spacing: 0.5px;
+}
+
+.boss-phase-badge {
+  font-size: 0.58rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.boss-phase-badge.enraged {
+  background: rgba(239, 68, 68, 0.32);
+  border-color: #f87171;
+  color: #fee2e2;
+  animation: pulsePhase 0.9s infinite alternate;
+}
+
+@keyframes pulsePhase {
+  from { box-shadow: 0 0 4px rgba(239, 68, 68, 0.4); }
+  to { box-shadow: 0 0 12px rgba(239, 68, 68, 0.95); }
+}
+
+.boss-hp-text {
+  color: #cbd5e1;
+  font-size: 0.64rem;
+}
+
+.boss-hp-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.boss-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #dc2626, #f97316, #fbbf24);
+  transition: width 0.12s linear;
+}
+
+#sector-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+  padding: 8px 18px;
+  background: linear-gradient(135deg, rgba(10, 18, 34, 0.94), rgba(15, 23, 42, 0.9));
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(14, 165, 233, 0.32);
+  pointer-events: none;
+}
+
+.sector-banner-badge {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #38bdf8;
+}
+
+.sector-banner-title {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  letter-spacing: 0.8px;
+  color: #f8fafc;
+}
+
+.sector-banner-sub {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: #94a3b8;
+}
+
+/* FLOATING BASTION TURRET UPGRADE & EVOLUTION INSPECTOR */
+#turret-inspector {
+  position: fixed;
+  bottom: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(370px, calc(100vw - 24px));
+  z-index: 28;
+  background: rgba(8, 14, 26, 0.94);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  border-radius: 8px;
+  padding: 10px 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(10px);
+}
+
+.ti-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.ti-title {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: 0.4px;
+}
+
+.ti-tier-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 800;
+  background: rgba(251, 191, 36, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  color: #fde68a;
+}
+
+.ti-branch-desc {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: #94a3b8;
+  margin-bottom: 8px;
+}
+
+.ti-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ti-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.ti-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: #38bdf8;
+}
+
+.ti-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ti-upgrade-btn {
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(14, 165, 233, 0.16);
+}
+
+.ti-branches {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ti-branch-a,
+.ti-branch-b {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 8px;
+}
+
+.ti-branch-a {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(14, 165, 233, 0.14);
+}
+
+.ti-branch-b {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.ti-b-tag {
+  font-size: 0.54rem;
+  letter-spacing: 0.6px;
+  color: #cbd5e1;
+}
+
+.ti-b-desc {
+  font-size: 0.56rem;
+  font-weight: 500;
+  color: #94a3b8;
+  text-align: left;
+}
+
+.ti-sell-btn {
+  border-color: rgba(239, 68, 68, 0.48);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fecaca;
+}
+
+.ti-sell-btn strong {
+  color: #fbbf24;
+}
+
+/* PAUSE MENU SECTOR QUICK-JUMP GRID */
+.menu-sector-jump-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+
+.sector-jump-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 9px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: left;
+}
+
+.sector-jump-btn strong {
+  font-size: 0.66rem;
+  color: #38bdf8;
+}
+
+.sector-jump-btn span {
+  font-size: 0.56rem;
+  color: #94a3b8;
+}
+
+.sector-jump-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.sector-jump-btn.active {
+  border-color: #fbbf24;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.sector-jump-btn.active strong {
+  color: #fde68a;
 }
 
 .ability-btn.insufficient .ability-cost {
@@ -2510,18 +2814,33 @@ html {
   }
 
   #ability-hotbar {
-    gap: 9px;
-    padding-bottom: 20px;
+    gap: 6px;
+    padding-bottom: 18px;
   }
 
   .ability-btn {
-    width: 46px;
-    height: 46px;
+    width: 40px;
+    height: 40px;
   }
 
   .ability-icon {
-    width: 20px;
-    height: 20px;
+    width: 17px;
+    height: 17px;
+  }
+
+  #turret-inspector {
+    bottom: calc(138px + env(safe-area-inset-bottom));
+    padding: 8px 10px;
+  }
+
+  .menu-sector-jump-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .menu-actions {
+    position: static;
+    bottom: auto;
+    margin-top: 6px;
   }
 
   .ability-key {

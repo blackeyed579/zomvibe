@@ -132,11 +132,26 @@
       </div>
     </header>
 
-    <!-- TOP-CENTER STACK: QUICK LAUNCH + WAVE EVENT + KILL STREAK COMBO + CRITICAL ALERTS -->
+    <!-- TOP-CENTER STACK: QUICK LAUNCH + BOSS HP + SECTOR BANNER + WAVE EVENT + COMBO + ALERTS -->
     <div id="top-center-stack">
       <button id="hud-quick-launch" class="quick-launch-pill hidden" type="button">
         ☀️ NIGHT IN 26s · 16 ZOMBIES — 🚨 LAUNCH (+₿0.0080)
       </button>
+      <div id="hud-boss-bar" class="hidden" role="status" aria-live="polite">
+        <div class="boss-bar-header">
+          <span class="boss-title" id="boss-name">👑 ALPHA JUGGERNAUT</span>
+          <span class="boss-phase-badge" id="boss-phase-badge">PHASE 1</span>
+          <span class="boss-hp-text" id="boss-hp-text">1000 / 1000</span>
+        </div>
+        <div class="boss-hp-track">
+          <div class="boss-hp-fill" id="boss-hp-fill" style="width: 100%"></div>
+        </div>
+      </div>
+      <div id="sector-banner" class="hidden">
+        <span class="sector-banner-badge" id="sector-banner-badge">SECTOR 01</span>
+        <strong class="sector-banner-title" id="sector-banner-title">Outpost Crossroads</strong>
+        <span class="sector-banner-sub" id="sector-banner-sub">4-Avenue Urban Citadel</span>
+      </div>
       <div id="hud-event-pill" class="hidden"></div>
       <div id="hud-combo-badge" class="hidden">🔥 3x STREAK • 1.0x PTS</div>
       <div id="alert-banner" class="hidden">LOW BATTERY kWh — THROTTLE BITCOIN MINERS OR UPGRADE SOLAR</div>
@@ -226,6 +241,46 @@
             <div class="shop-desc" id="desc-turret-railgun">31m beam pierces up to 4 zombies</div>
           </div>
           <div class="shop-cost">₿ <span id="cost-turret-railgun">0.0440</span></div>
+        </button>
+
+        <button class="shop-btn cat-cryo" id="buy-turret-cryo" type="button">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name" id="title-turret-cryo">Deploy Cryo-Tesla</div>
+            <div class="shop-desc" id="desc-turret-cryo">Slows &amp; chains frost (Thermal Shock)</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-turret-cryo">0.0380</span></div>
+        </button>
+
+        <button class="shop-btn cat-trap" id="buy-mines" type="button">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="5" />
+              <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name" id="title-mines">Deploy Road Mines (×3)</div>
+            <div class="shop-desc" id="desc-mines">Proximity HE blasts along avenues</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-mines">0.0140</span></div>
+        </button>
+
+        <button class="shop-btn cat-trap" id="buy-laser-fence" type="button">
+          <div class="shop-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 7h16M4 12h16M4 17h16M5 4v16M19 4v16" />
+            </svg>
+          </div>
+          <div class="shop-info">
+            <div class="shop-name" id="title-laser-fence">Deploy Laser Fence</div>
+            <div class="shop-desc" id="desc-laser-fence">40s plasma slow barrier (0.65 kW)</div>
+          </div>
+          <div class="shop-cost">₿ <span id="cost-laser-fence">0.0180</span></div>
         </button>
 
         <button class="shop-btn cat-weapon" id="buy-rifle-upgrade" type="button">
@@ -377,6 +432,22 @@
             <span class="ability-cost">₿0.015</span>
             <span class="ability-name">REPAIR</span>
           </button>
+
+          <button
+            class="ability-btn ability-orbital"
+            id="btn-ability-orbital"
+            type="button"
+            title="Orbital Ion Beam [5] — Vaporizes 9.5m cluster (₿0.028 + 10 kWh)"
+          >
+            <span class="ability-key">5</span>
+            <svg class="ability-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2v14m-4-4l4 4 4-4M4 20h16" />
+              <circle cx="12" cy="18" r="2" />
+            </svg>
+            <span class="ability-cd-overlay hidden" id="cd-ability-orbital"></span>
+            <span class="ability-cost">₿0.028</span>
+            <span class="ability-name">ION BEAM</span>
+          </button>
         </div>
 
         <div class="utility-pills">
@@ -390,8 +461,42 @@
         </div>
 
         <div class="tactical-hint-pill" id="tactical-hint-pill">
-          Click road: 🎯 Focus Fire / 💥 Shoot Barrels
+          Click Tower: ⚡ Upgrade/Sell · Click Road: 🎯 Focus / 💥 Barrels
         </div>
+      </div>
+    </div>
+
+    <!-- BASTION TURRET INSPECTOR & EVOLUTION PANEL -->
+    <div id="turret-inspector" class="hud-panel hidden" role="dialog" aria-label="Turret Upgrade Inspector">
+      <div class="ti-header">
+        <div>
+          <span class="ti-title" id="ti-title">BASTION #1 • AUTO-RIFLE</span>
+          <span class="ti-tier-badge" id="ti-tier-badge">MK 1</span>
+        </div>
+        <button class="mobile-close-btn" id="btn-ti-close" type="button" aria-label="Close Inspector">✕</button>
+      </div>
+      <div class="ti-branch-desc" id="ti-branch-desc">Standard ballistic perimeter defense</div>
+      <div class="ti-actions">
+        <button class="ti-btn ti-upgrade-btn" id="btn-ti-upgrade" type="button">
+          <span id="ti-upgrade-label">UPGRADE TO MK 2</span>
+          <strong id="ti-upgrade-cost">₿0.0240</strong>
+        </button>
+        <div class="ti-branches hidden" id="ti-branches">
+          <button class="ti-btn ti-branch-a" id="btn-ti-branch-a" type="button">
+            <span class="ti-b-tag">BRANCH A</span>
+            <strong id="ti-branch-a-name">Twin-Link Overdrive</strong>
+            <span class="ti-b-desc" id="ti-branch-a-desc">+55% ROF &amp; +10% Crit</span>
+          </button>
+          <button class="ti-btn ti-branch-b" id="btn-ti-branch-b" type="button">
+            <span class="ti-b-tag">BRANCH B</span>
+            <strong id="ti-branch-b-name">Depleted AP Rounds</strong>
+            <span class="ti-b-desc" id="ti-branch-b-desc">+65% DMG &amp; Armor Pierce</span>
+          </button>
+        </div>
+        <button class="ti-btn ti-sell-btn" id="btn-ti-sell" type="button">
+          <span>SALVAGE / SELL (70%)</span>
+          <strong id="ti-sell-amt">+₿0.0196</strong>
+        </button>
       </div>
     </div>
 
@@ -515,7 +620,29 @@
         </div>
 
         <div class="menu-hotkeys-strip">
-          <strong>CONTROLS:</strong> [1–4] Abilities · [B] Shop · [F] 1×/2× · [Z] Full Map · [+/−] Zoom · [Esc] Pause · Click Road: Focus Fire / Barrels / Crates · Drag/Pinch/Wheel: Camera
+          <strong>CONTROLS:</strong> [1–5] Abilities · Click Tower: Upgrade/Evolve/Sell · [B] Shop · [F] 1×/2× · [Z] Full Map · [+/−] Zoom · [Esc] Pause
+        </div>
+
+        <div class="menu-section">
+          <h3>SECTOR QUICK-JUMP (BIOME SCENARIOS &amp; BOSS CHALLENGES)</h3>
+          <div class="menu-sector-jump-row">
+            <button type="button" class="sector-jump-btn" data-jump-sector="1">
+              <strong>S1 · OUTPOST</strong>
+              <span>4 Lanes • Balanced</span>
+            </button>
+            <button type="button" class="sector-jump-btn" data-jump-sector="2">
+              <strong>S2 · BLIZZARD</strong>
+              <span>−28% Solar • Sappers</span>
+            </button>
+            <button type="button" class="sector-jump-btn" data-jump-sector="3">
+              <strong>S3 · BRIDGE</strong>
+              <span>2-Lane Siege • Necros</span>
+            </button>
+            <button type="button" class="sector-jump-btn" data-jump-sector="4">
+              <strong>S4 · TOXIC</strong>
+              <span>1.6× Score • Full Arms</span>
+            </button>
+          </div>
         </div>
 
         <div class="menu-section">

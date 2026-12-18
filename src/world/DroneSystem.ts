@@ -265,6 +265,12 @@ export class DroneSystem {
         return 0xf97316;
       case 'turret_railgun':
         return 0xa855f7;
+      case 'turret_cryo':
+        return 0x22d3ee;
+      case 'mines':
+        return 0xef4444;
+      case 'laser_fence':
+        return 0xe879f9;
       case 'repair':
         return 0xa855f7;
     }

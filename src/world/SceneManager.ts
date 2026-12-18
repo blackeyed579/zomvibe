@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ScenarioConfig } from '../state/GameState';
 import { ProceduralTextures } from './ProceduralTextures';
 import { CityEnvironment } from './CityEnvironment';
 
@@ -46,6 +47,8 @@ export class SceneManager {
   private sunOrb!: THREE.Mesh;
   private starField!: THREE.Points;
   private radarSweepMesh!: THREE.Mesh;
+  private groundMat!: THREE.MeshStandardMaterial;
+  private activeScenarioId = 'outpost';
 
   // Smoothly damped orbit camera spherical coordinates
   private camRadius = 38;
@@ -225,13 +228,13 @@ export class SceneManager {
   private buildEnvironment(): void {
     // Textured Urban Ground Terrain (extended radius so full-map zoom-out sees zero cutoffs)
     const groundGeo = new THREE.CircleGeometry(165, 72);
-    const groundMat = new THREE.MeshStandardMaterial({
+    this.groundMat = new THREE.MeshStandardMaterial({
       map: this.textures.ground,
       color: 0x9aa6b5,
       roughness: 0.9,
       metalness: 0.04,
     });
-    const ground = new THREE.Mesh(groundGeo, groundMat);
+    const ground = new THREE.Mesh(groundGeo, this.groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
@@ -490,6 +493,18 @@ export class SceneManager {
       composer.addPass(new OutputPass());
       this.composer = composer;
     }
+    this.dirty = true;
+  }
+
+  public applyScenario(scenario: ScenarioConfig): void {
+    if (this.activeScenarioId === scenario.id) return;
+    this.activeScenarioId = scenario.id;
+    this.daySkyColor.setHex(scenario.skyDayHex);
+    this.nightSkyColor.setHex(scenario.skyNightHex);
+    this.daySunColor.setHex(scenario.sunColorHex);
+    this.nightMoonColor.setHex(scenario.moonColorHex);
+    this.groundMat.color.setHex(scenario.groundTintHex);
+    this.cityEnv.applyScenario(scenario);
     this.dirty = true;
   }
 

@@ -6,6 +6,9 @@ import {
   FiringDoctrine,
   GameState,
   LEVEL_NAMES,
+  ScenarioConfig,
+  TURRET_BRANCH_INFO,
+  TurretSlot,
 } from '../state/GameState';
 import { DroneSystem } from '../world/DroneSystem';
 import { ZombieSystem } from '../world/ZombieSystem';
@@ -18,6 +21,7 @@ export interface AbilityHandlers {
   emp: () => void;
   overclock: () => void;
   weld: () => void;
+  orbital: () => void;
 }
 
 type AbilityKey = keyof AbilityHandlers;
@@ -42,6 +46,7 @@ export class HudController {
   private lastSyncedFps = -1;
   private lastSyncedFrameMs = -1;
   private pendingDiffConfirm: { mode: DifficultyMode; expiresAt: number } | null = null;
+  private sectorBannerTimer: number | null = null;
 
   constructor(
     state: GameState,
@@ -70,12 +75,7 @@ export class HudController {
   }
 
   /** Register active tactical ability callbacks from main game loop */
-  public setAbilityHandlers(handlers: {
-    napalm: () => void;
-    emp: () => void;
-    overclock: () => void;
-    weld: () => void;
-  }): void {
+  public setAbilityHandlers(handlers: AbilityHandlers): void {
     this.abilityHandlers = handlers;
   }
 
@@ -126,7 +126,12 @@ export class HudController {
       (key === 'weld' &&
         s.weldCooldown <= 0.05 &&
         s.btcBalance >= 0.015 &&
-        s.bunkerHp < s.bunkerMaxHp);
+        s.bunkerHp < s.bunkerMaxHp) ||
+      (key === 'orbital' &&
+        s.orbitalCooldown <= 0.05 &&
+        s.btcBalance >= 0.028 &&
+        s.batteryKwh >= 10 &&
+        !s.isBlackout);
 
     if (!canExecute) return;
     this.abilityHandlers?.[key]();
@@ -218,6 +223,9 @@ export class HudController {
     this.el('buy-turret').addEventListener('click', () => this.orderDrop('turret'));
     this.el('buy-turret-flame').addEventListener('click', () => this.orderDrop('turret_flame'));
     this.el('buy-turret-railgun').addEventListener('click', () => this.orderDrop('turret_railgun'));
+    this.el('buy-turret-cryo').addEventListener('click', () => this.orderDrop('turret_cryo'));
+    this.el('buy-mines').addEventListener('click', () => this.orderDrop('mines'));
+    this.el('buy-laser-fence').addEventListener('click', () => this.orderDrop('laser_fence'));
     this.el('buy-rifle-upgrade').addEventListener('click', () => this.orderDrop('rifleUpgrade'));
     this.el('buy-solar').addEventListener('click', () => this.orderDrop('solar'));
     this.el('buy-battery').addEventListener('click', () => this.orderDrop('battery'));
@@ -231,6 +239,61 @@ export class HudController {
       this.triggerAbility('overclock')
     );
     this.el('btn-ability-weld').addEventListener('click', () => this.triggerAbility('weld'));
+    this.el('btn-ability-orbital').addEventListener('click', () => this.triggerAbility('orbital'));
+
+    // Bastion Turret Upgrade / Evolution / Sell Inspector Controls
+    this.el('btn-ti-close').addEventListener('click', () => {
+      this.state.selectedTurretSlot = null;
+      this.forceUpdate();
+    });
+    this.el('btn-ti-upgrade').addEventListener('click', () => {
+      const slotIdx = this.state.selectedTurretSlot;
+      if (slotIdx === null) return;
+      const res = this.state.upgradeTurretSlot(slotIdx);
+      if (res.ok) {
+        this.sfx.playTurretEvolve();
+        this.state.addLog(`⬆️ Bastion #${slotIdx + 1} upgraded to ${res.label}!`, 'drone');
+        this.forceUpdate();
+      }
+    });
+    this.el('btn-ti-branch-a').addEventListener('click', () => {
+      const slotIdx = this.state.selectedTurretSlot;
+      if (slotIdx === null) return;
+      const res = this.state.upgradeTurretSlot(slotIdx, 'A');
+      if (res.ok) {
+        this.sfx.playTurretEvolve();
+        this.state.addLog(`⚡ Bastion #${slotIdx + 1} evolved: ${res.label}!`, 'drone');
+        this.forceUpdate();
+      }
+    });
+    this.el('btn-ti-branch-b').addEventListener('click', () => {
+      const slotIdx = this.state.selectedTurretSlot;
+      if (slotIdx === null) return;
+      const res = this.state.upgradeTurretSlot(slotIdx, 'B');
+      if (res.ok) {
+        this.sfx.playTurretEvolve();
+        this.state.addLog(`🔥 Bastion #${slotIdx + 1} evolved: ${res.label}!`, 'drone');
+        this.forceUpdate();
+      }
+    });
+    this.el('btn-ti-sell').addEventListener('click', () => {
+      const slotIdx = this.state.selectedTurretSlot;
+      if (slotIdx === null) return;
+      const refund = this.state.sellTurretSlot(slotIdx);
+      if (refund > 0) {
+        this.sfx.playCratePickup();
+        this.state.addLog(`♻️ Salvaged Bastion #${slotIdx + 1} for +₿${refund.toFixed(4)}!`, 'btc');
+        this.forceUpdate();
+      }
+    });
+
+    // Pause Menu Sector Quick-Jump Buttons
+    document.querySelectorAll<HTMLButtonElement>('.sector-jump-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sector = Number(btn.dataset.jumpSector) || 1;
+        this.jumpToSector(sector);
+      });
+    });
 
     // Launch Wave Early Button (Drawer + Quick Launch Pill)
     const launchWave = () => {
@@ -353,6 +416,7 @@ export class HudController {
       else if (e.key === '2') this.triggerAbility('emp');
       else if (e.key === '3') this.triggerAbility('overclock');
       else if (e.key === '4') this.triggerAbility('weld');
+      else if (e.key === '5') this.triggerAbility('orbital');
     });
 
     // Switch Account / Logout button inside Pause Menu
@@ -650,7 +714,9 @@ export class HudController {
   private restartGame(): void {
     this.state.saveHighScores(true);
     this.zombieSystem.clearAll();
+    this.sceneManager.getCityEnv().clearTraps();
     this.state.reset();
+    this.sceneManager.applyScenario(this.state.getScenario());
     this.lastPhase = 'prep';
     this.manualShopOverrideInCombat = false;
     this.lastComboCount = 0;
@@ -794,10 +860,41 @@ export class HudController {
     });
   }
 
+  public showSectorBanner(scen: ScenarioConfig): void {
+    const banner = this.el('sector-banner');
+    this.el('sector-banner-badge').textContent = scen.badge;
+    this.el('sector-banner-title').textContent = scen.title;
+    this.el('sector-banner-sub').textContent = scen.subtitle;
+    banner.classList.remove('hidden');
+    if (this.sectorBannerTimer !== null) {
+      window.clearTimeout(this.sectorBannerTimer);
+    }
+    this.sectorBannerTimer = window.setTimeout(() => {
+      banner.classList.add('hidden');
+      this.sectorBannerTimer = null;
+    }, 4200);
+  }
+
+  private jumpToSector(sectorNumber: number): void {
+    this.zombieSystem.clearAll();
+    this.sceneManager.getCityEnv().clearTraps();
+    this.state.jumpToSector(sectorNumber);
+    const scen = this.state.getScenario();
+    this.sceneManager.applyScenario(scen);
+    this.lastPhase = 'prep';
+    this.manualShopOverrideInCombat = false;
+    this.setPaused(false);
+    this.showSectorBanner(scen);
+    this.forceUpdate();
+  }
+
   private orderDrop(item: DropItemType): void {
     if (this.state.phase === 'gameover' || this.state.isPaused) return;
     if (
-      (item === 'turret' || item === 'turret_flame' || item === 'turret_railgun') &&
+      (item === 'turret' ||
+        item === 'turret_flame' ||
+        item === 'turret_railgun' ||
+        item === 'turret_cryo') &&
       this.state.turretCount >= this.state.maxTurrets
     ) {
       return;
@@ -820,7 +917,7 @@ export class HudController {
       case 'turret':
         this.state.addLog('🛸 Drone dispatched with Auto-Rifle Tower...', 'drone');
         this.droneSystem.enqueueDelivery('turret', 'Rifle Tower', () => {
-          this.state.deployTurret('rifle');
+          this.state.deployTurret('rifle', cost);
           this.state.addLog(
             `🤖 Auto-Rifle Tower #${this.state.turretCount} deployed on bastion!`,
             'drone'
@@ -831,7 +928,7 @@ export class HudController {
       case 'turret_flame':
         this.state.addLog('🛸 Drone dispatched with Flamethrower Tower...', 'drone');
         this.droneSystem.enqueueDelivery('turret_flame', 'Flame Tower', () => {
-          this.state.deployTurret('flame');
+          this.state.deployTurret('flame', cost);
           this.state.addLog(
             `🔥 Flamethrower Tower #${this.state.turretCount} mounted on bastion!`,
             'drone'
@@ -842,10 +939,49 @@ export class HudController {
       case 'turret_railgun':
         this.state.addLog('🛸 Drone dispatched with Railgun Sniper Tower...', 'drone');
         this.droneSystem.enqueueDelivery('turret_railgun', 'Railgun Tower', () => {
-          this.state.deployTurret('railgun');
+          this.state.deployTurret('railgun', cost);
           this.state.addLog(
             `⚡ Railgun Sniper Tower #${this.state.turretCount} online on bastion!`,
             'drone'
+          );
+        });
+        break;
+
+      case 'turret_cryo':
+        this.state.addLog('🛸 Drone dispatched with Cryo-Tesla Pylon...', 'drone');
+        this.droneSystem.enqueueDelivery('turret_cryo', 'Cryo-Tesla', () => {
+          this.state.deployTurret('cryo', cost);
+          this.state.addLog(
+            `❄️ Cryo-Tesla Tower #${this.state.turretCount} online on bastion!`,
+            'drone'
+          );
+        });
+        break;
+
+      case 'mines':
+        this.state.addLog('🛸 Drone deploying Proximity Mines along active lanes...', 'drone');
+        this.droneSystem.enqueueDelivery('mines', 'Mines ×3', () => {
+          const placed = this.sceneManager
+            .getCityEnv()
+            .deployMinePack(this.state.getScenario().activeLanes);
+          this.state.addLog(
+            placed > 0
+              ? `💣 Armed ${placed} Proximity Mines on active avenues!`
+              : '💣 Road mine grid at max 12 capacity!',
+            'warn'
+          );
+        });
+        break;
+
+      case 'laser_fence':
+        this.state.addLog('🛸 Drone installing Plasma Slow Laser Fence...', 'drone');
+        this.droneSystem.enqueueDelivery('laser_fence', 'Laser Fence', () => {
+          this.sceneManager
+            .getCityEnv()
+            .deployLaserFence(this.state.getScenario().activeLanes);
+          this.state.addLog(
+            '⚡ Plasma Laser Fence activated across avenue (40s burn & slow)!',
+            'energy'
           );
         });
         break;
@@ -1011,6 +1147,62 @@ export class HudController {
     }
   }
 
+  private syncTurretInspector(): void {
+    const s = this.state;
+    const panel = this.el('turret-inspector');
+    const slotIdx = s.selectedTurretSlot;
+    const slot: TurretSlot | null =
+      slotIdx !== null && !s.isPaused && s.phase !== 'gameover'
+        ? s.turretSlots[slotIdx] ?? null
+        : null;
+
+    if (!slot || slotIdx === null) {
+      panel.classList.add('hidden');
+      return;
+    }
+
+    panel.classList.remove('hidden');
+    const info = TURRET_BRANCH_INFO[slot.type];
+    this.el('ti-title').textContent = `BASTION #${slotIdx + 1} • ${info.baseName.toUpperCase()}`;
+    this.el('ti-tier-badge').textContent =
+      slot.tier >= 3 && slot.branch !== 'none' ? `MK 3 (${slot.branch})` : `MK ${slot.tier}`;
+
+    const descEl = this.el('ti-branch-desc');
+    const upBtn = this.el<HTMLButtonElement>('btn-ti-upgrade');
+    const branchesEl = this.el('ti-branches');
+    const branchABtn = this.el<HTMLButtonElement>('btn-ti-branch-a');
+    const branchBBtn = this.el<HTMLButtonElement>('btn-ti-branch-b');
+
+    if (slot.tier === 1) {
+      const upCost = s.getTurretUpgradeCost(slot);
+      descEl.textContent = 'Upgrade to Mk 2 (+40% Power) to unlock Mk 3 Specialization';
+      upBtn.classList.remove('hidden');
+      upBtn.disabled = s.btcBalance < upCost;
+      this.el('ti-upgrade-label').textContent = 'UPGRADE TO MK 2';
+      this.el('ti-upgrade-cost').textContent = `₿${upCost.toFixed(4)}`;
+      branchesEl.classList.add('hidden');
+    } else if (slot.tier === 2) {
+      const evoCost = s.getTurretUpgradeCost(slot);
+      descEl.textContent = `Select Mk 3 Evolution Path (Cost: ₿${evoCost.toFixed(4)}):`;
+      upBtn.classList.add('hidden');
+      branchesEl.classList.remove('hidden');
+      branchABtn.disabled = s.btcBalance < evoCost;
+      branchBBtn.disabled = s.btcBalance < evoCost;
+      this.el('ti-branch-a-name').textContent = info.A.name;
+      this.el('ti-branch-a-desc').textContent = info.A.desc;
+      this.el('ti-branch-b-name').textContent = info.B.name;
+      this.el('ti-branch-b-desc').textContent = info.B.desc;
+    } else {
+      const chosen = slot.branch === 'B' ? info.B : info.A;
+      descEl.textContent = `MAX EVOLUTION: ${chosen.name} — ${chosen.desc}`;
+      upBtn.classList.add('hidden');
+      branchesEl.classList.add('hidden');
+    }
+
+    const refund = Number((slot.totalSpent * 0.7).toFixed(4));
+    this.el('ti-sell-amt').textContent = `+₿${refund.toFixed(4)}`;
+  }
+
   public update(): void {
     const s = this.state;
     const currLvl = s.getCurrentLevel();
@@ -1111,7 +1303,21 @@ export class HudController {
     this.el('hud-turret-count').textContent = `${s.turretCount}/${s.maxTurrets} TOWERS`;
     this.syncSpeedUI();
 
-    // Active Wave Event Pill
+    // Active Wave Event Pill & Sector Boss Health Bar
+    const bossBar = this.el('hud-boss-bar');
+    if (s.activeBoss) {
+      bossBar.classList.remove('hidden');
+      this.el('boss-name').textContent = `👑 ${s.activeBoss.name}`;
+      const phaseBadge = this.el('boss-phase-badge');
+      phaseBadge.textContent = s.activeBoss.phase >= 2 ? 'PHASE 2 • ENRAGED' : 'PHASE 1';
+      phaseBadge.classList.toggle('enraged', s.activeBoss.phase >= 2);
+      const bPct = Math.max(0, Math.min(100, (s.activeBoss.hp / s.activeBoss.maxHp) * 100));
+      this.el('boss-hp-fill').style.width = `${bPct}%`;
+      this.el('boss-hp-text').textContent = `${Math.ceil(s.activeBoss.hp)} / ${Math.ceil(s.activeBoss.maxHp)}`;
+    } else {
+      bossBar.classList.add('hidden');
+    }
+
     const eventPill = this.el('hud-event-pill');
     if (s.activeEvent !== 'none') {
       eventPill.textContent = s.getWaveEventLabel();
@@ -1183,6 +1389,21 @@ export class HudController {
       s.weldCooldown,
       s.btcBalance >= 0.015 && s.bunkerHp < s.bunkerMaxHp
     );
+    this.updateAbilityButton(
+      'btn-ability-orbital',
+      'cd-ability-orbital',
+      s.orbitalCooldown,
+      s.btcBalance >= 0.028 && s.batteryKwh >= 10 && !s.isBlackout
+    );
+
+    // Bastion Turret Upgrade & Evolution Inspector
+    this.syncTurretInspector();
+
+    // Pause Menu Sector Highlight
+    const activeSec = s.getScenario().sectorNumber;
+    document.querySelectorAll<HTMLButtonElement>('.sector-jump-btn').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.jumpSector) === activeSec);
+    });
 
     // Drone Status Pill
     const droneStat = this.droneSystem.getStatusText();
@@ -1206,6 +1427,9 @@ export class HudController {
     updateBtn('buy-turret', 'cost-turret', 'turret', turretsMaxed);
     updateBtn('buy-turret-flame', 'cost-turret-flame', 'turret_flame', turretsMaxed);
     updateBtn('buy-turret-railgun', 'cost-turret-railgun', 'turret_railgun', turretsMaxed);
+    updateBtn('buy-turret-cryo', 'cost-turret-cryo', 'turret_cryo', turretsMaxed);
+    updateBtn('buy-mines', 'cost-mines', 'mines');
+    updateBtn('buy-laser-fence', 'cost-laser-fence', 'laser_fence');
     if (turretsMaxed) {
       this.el('title-turret').textContent = `Max Perimeter Towers (${s.maxTurrets}/${s.maxTurrets})`;
       this.el('desc-turret').textContent = 'All 8 bastion mounts active';
