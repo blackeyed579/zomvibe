@@ -695,4 +695,74 @@ export class SoundFX {
       osc.stop(t + 0.17);
     });
   }
+
+  public playShotgun(): void {
+    const audio = this.ensureContext();
+    if (!audio || !this.blastNoiseBuffer) return;
+    const { ctx, out } = audio;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.blastNoiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'lowpass';
+    bp.frequency.setValueAtTime(1400, now);
+    bp.frequency.exponentialRampToValueAtTime(220, now + 0.18);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.22, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(out);
+    noise.start(now);
+    noise.stop(now + 0.2);
+
+    const thump = ctx.createOscillator();
+    const tg = ctx.createGain();
+    thump.type = 'triangle';
+    thump.frequency.setValueAtTime(140, now);
+    thump.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+    tg.gain.setValueAtTime(0.2, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    thump.connect(tg);
+    tg.connect(out);
+    thump.start(now);
+    thump.stop(now + 0.16);
+  }
+
+  public playDash(): void {
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, out } = audio;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.16);
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  public playBuildPlace(): void {
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, out } = audio;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.setValueAtTime(330, now + 0.045);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  }
 }
