@@ -462,6 +462,7 @@ export class SimWorld {
     this.vanHp = this.vanMaxHp;
     this.btc = 360 + idx * 90;
     this.ammo = 420 + idx * 90;
+    this.minerHeat = 0;
     this.kinTokens = 1;
     this.engTokens = 1;
     this.scarcity = [0, 0, 0, 0, 0];
@@ -520,7 +521,8 @@ export class SimWorld {
   private loadMap(idx: number, seedStarter: boolean): void {
     this.mapIdx = idx;
     this.waveIdx = 1;
-    this.dayTimer = 0;
+    this.dayTimer = 9.0; // Start in crisp morning sun so initial kW reads positive!
+    this.minerHeat = this.heatFloor;
     this.gameState = GS_DAY;
     this.reconRevealed = idx === 3 && this.freeReconMap4;
     this.abilityCdDad = 0;
@@ -675,21 +677,30 @@ export class SimWorld {
   // --- JS -> SIM COMMANDS (Section 7.3) ---
   public cmdPlaceTurret(hardpointId: number, turretKind: number): number {
     if (this.gameState !== GS_DAY && this.gameState !== GS_NIGHT) return 1;
+    const map = MAP_SPECS[this.mapIdx];
+    const hpDef = map.hardpoints.find((h) => h.id === hardpointId);
+    if (!hpDef) return 5;
     if (this.turrets.some((t) => t.active && t.hpId === hardpointId)) return 2;
     const spec = TURRET_SPECS[turretKind];
     if (!spec) return 3;
 
     let cost = spec.buildCost;
+    let usedToken = false;
     if (spec.category === 'kinetic' && this.kinTokens > 0) {
       cost = Math.max(0, cost - 75);
-      this.kinTokens--;
+      usedToken = true;
     } else if (spec.category === 'energy' && this.engTokens > 0) {
       cost = Math.max(0, cost - 85);
-      this.engTokens--;
+      usedToken = true;
     }
     if (this.btc < cost) return 4;
+    if (usedToken) {
+      if (spec.category === 'kinetic') this.kinTokens--;
+      else this.engTokens--;
+    }
     this.btc -= cost;
-    this.spawnTurretInternal(hardpointId, turretKind, 1, 0, spec.buildCost);
+    // Record actual BTC spent so token-discounted turrets cannot create an infinite-BTC salvage loop!
+    this.spawnTurretInternal(hardpointId, turretKind, 1, 0, cost);
     this.syncBuffers();
     return 0;
   }
@@ -1983,5 +1994,15 @@ export class SimWorld {
 
   public getTurretRecord(hpId: number): TurretRec | undefined {
     return this.turrets.find((t) => t.active && t.hpId === hpId);
+  }
+
+  public getInboundDrones(): { kind: number; skuId: number; etaSec: number }[] {
+    return this.drones
+      .filter((d) => d.active && (d.kind === DK_SUPPLY || d.kind === DK_CITADEL_SUPPORT))
+      .map((d) => ({
+        kind: d.kind,
+        skuId: d.skuId,
+        etaSec: Math.max(0, Math.ceil(d.duration - d.elapsed)),
+      }));
   }
 }

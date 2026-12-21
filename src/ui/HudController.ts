@@ -141,9 +141,11 @@ export class HudController {
       this.el('btn-map-view').classList.toggle('active', this.scene.isOverview);
     });
 
+    const isCompact = () => window.innerWidth <= 820 || window.innerHeight <= 500;
     const toggleMarket = () => {
       const drawer = this.el('market-drawer');
-      if (window.innerWidth <= 820) {
+      if (isCompact()) {
+        drawer.classList.remove('hidden');
         drawer.classList.toggle('open');
       } else {
         this.marketCollapsedDesktop = !this.marketCollapsedDesktop;
@@ -152,11 +154,15 @@ export class HudController {
     };
     this.el('btn-toggle-market').addEventListener('click', toggleMarket);
     this.el('btn-close-market').addEventListener('click', () => {
-      if (window.innerWidth <= 820) this.el('market-drawer').classList.remove('open');
+      if (isCompact()) this.el('market-drawer').classList.remove('open');
       else {
         this.marketCollapsedDesktop = true;
         this.el('market-drawer').classList.add('hidden');
       }
+    });
+    this.el('btn-dismiss-tip').addEventListener('click', () => {
+      this.el('hud-day1-tip').classList.add('hidden');
+      this.el('hud-day1-tip').dataset.dismissed = '1';
     });
 
     // 3-Bus Power Controls
@@ -329,7 +335,10 @@ export class HudController {
         btn.type = 'button';
         btn.className = `hp-t-btn ${spec.category}`;
         btn.disabled = this.bridge.world.btc < effCost;
-        btn.innerHTML = `<strong>${spec.shortName}</strong><span>${effCost} ₿</span><small>${spec.category === 'energy' ? `${spec.buPerShot} BU` : `${spec.ammoPerShot} Ammo`}</small>`;
+        const dps = spec.id === 5 ? 'REVEAL' : spec.id === 4 ? '28→120 DPS' : `${Math.round(spec.damage * spec.rate)} DPS`;
+        const kwhStr = (spec.buPerShot / 10).toFixed(2).replace(/\.?0+$/, '');
+        const costTag = spec.category === 'energy' ? `${kwhStr}kWh` : `${spec.ammoPerShot}Am`;
+        btn.innerHTML = `<strong>${spec.shortName}</strong><span>${effCost} ₿ ${discount > 0 ? '★' : ''}</span><small>${dps} · ${spec.range}m · ${costTag}</small>`;
         btn.addEventListener('click', () => {
           if (this.bridge.cmdPlaceTurret(hpId, spec.id) === 0) {
             this.audio.playUiClick();
@@ -555,14 +564,35 @@ export class HudController {
     this.el('cd-kids').textContent = h[23] > 0 ? `${Math.ceil(h[23])}s` : 'DECOY';
     this.el<HTMLButtonElement>('btn-ab-kids').disabled = h[23] > 0;
 
-    // Market Drawer Prices & Van Upgrades
+    // Market Drawer Prices, Tokens, Inbound Drones & Van Upgrades
     this.el('hud-drone-eta').textContent = `ETA: ${h[38] | 0}s • ${gState === GS_NIGHT ? '2× NIGHT RATE' : 'DAY RATE'}`;
+    this.el('tok-kin').textContent = `KIN TOKENS: ${this.bridge.world.kinTokens}`;
+    this.el('tok-eng').textContent = `ENG TOKENS: ${this.bridge.world.engTokens}`;
+    const inbound = this.bridge.world.getInboundDrones();
+    const inEl = this.el('hud-inbound-drones');
+    if (inbound.length > 0) {
+      const next = inbound.sort((a, b) => a.etaSec - b.etaSec)[0];
+      const lbl = next.kind === 3 ? 'CITADEL SUPPORT' : MARKET_SKUS[next.skuId]?.shortName || 'CARGO';
+      inEl.textContent = `🛸 ${inbound.length} INBOUND • ${lbl} (${next.etaSec}s)`;
+      inEl.classList.remove('hidden');
+    } else {
+      inEl.classList.add('hidden');
+    }
+
+    const tipEl = this.el('hud-day1-tip');
+    tipEl.classList.toggle('hidden', gState !== GS_DAY || mapIdx !== 0 || (h[16] | 0) !== 1 || tipEl.dataset.dismissed === '1');
     for (let k = 0; k < 5; k++) {
       const price = Math.round(h[28 + k]);
       this.el(`sku-price-${k}`).textContent = `${price} ₿`;
       this.el<HTMLButtonElement>(`sku-btn-${k}`).disabled = h[6] < price;
     }
     this.el<HTMLButtonElement>('btn-recon').disabled = gState !== GS_DAY || h[25] > 0.5 || h[2] < 60;
+    // Sync desktop/mobile drawer visibility cleanly on resize
+    if (window.innerWidth > 820 && window.innerHeight > 500) {
+      this.el('market-drawer').classList.toggle('hidden', this.marketCollapsedDesktop);
+    } else {
+      this.el('market-drawer').classList.remove('hidden');
+    }
 
     const upgNames = ['Solar Panels', 'Battery Bank', 'ASIC Miner Rig', 'Cargo Rack'];
     for (let sys = 0; sys < 4; sys++) {

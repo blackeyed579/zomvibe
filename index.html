@@ -75,6 +75,10 @@
       </div>
       <div id="hud-alert" class="hidden"></div>
       <div id="hud-intel-pill" class="hidden"></div>
+      <div id="hud-day1-tip" class="day1-tip hidden">
+        <span>1. Click glowing pad to build · 2. Check Market/Power · 3. Click <strong>START DUSK</strong></span>
+        <button id="btn-dismiss-tip" class="tip-x" type="button">✕</button>
+      </div>
     </div>
 
     <!-- BOTTOM-LEFT: 3-BUS POWER & FAMILY CREW -->
@@ -83,10 +87,10 @@
         <div class="pf-col">
           <span class="sec-lbl">ASIC MINERS</span>
           <div class="mode-row">
-            <button class="mode-btn" data-mode="0" type="button">OFF</button>
-            <button class="mode-btn active" data-mode="1" type="button">ECO</button>
-            <button class="mode-btn" data-mode="2" type="button">FULL</button>
-            <button class="mode-btn ovr" data-mode="3" type="button">OVR</button>
+            <button class="mode-btn" data-mode="0" type="button" title="OFF: 0 kW • 0 ₿/s • Cools -6°/s">OFF</button>
+            <button class="mode-btn active" data-mode="1" type="button" title="ECO (Optimal): 4 kW • +2.1 ₿/s • Cools">ECO</button>
+            <button class="mode-btn" data-mode="2" type="button" title="FULL: 8 kW • +3.4 ₿/s • +1.5°/s heat">FULL</button>
+            <button class="mode-btn ovr" data-mode="3" type="button" title="OVERCLOCK: 13.2 kW • +4.7 ₿/s • Breaker risk in Brownout!">OVR</button>
           </div>
           <div class="heat-row">
             <span>HEAT</span>
@@ -122,6 +126,11 @@
           <span id="hud-drone-eta">ETA: 42s • DAY RATE</span>
         </div>
         <button id="btn-close-market" class="icon-close" type="button">✕</button>
+      </div>
+      <div id="hud-inbound-drones" class="inbound-pill hidden"></div>
+      <div id="hud-token-row" class="token-row">
+        <span id="tok-kin">KIN TOKENS: 1</span>
+        <span id="tok-eng">ENG TOKENS: 0</span>
       </div>
       <div id="market-sku-list" class="sku-list"></div>
 

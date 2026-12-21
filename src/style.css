@@ -135,6 +135,25 @@ html, body {
 .drawer-subhead { font-family: var(--font-mono); font-size: 0.6rem; font-weight: 800; color: #94a3b8; margin-top: 4px; }
 .icon-close { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2); color: #fff; border-radius: 5px; width: 24px; height: 24px; cursor: pointer; }
 
+.inbound-pill {
+  font-family: var(--font-mono); font-size: 0.6rem; font-weight: 800;
+  color: #34d399; background: rgba(16,185,129,0.16); border: 1px solid rgba(52,211,153,0.45);
+  border-radius: 5px; padding: 4px 7px; text-align: center;
+}
+.token-row {
+  display: flex; justify-content: space-between; font-family: var(--font-mono);
+  font-size: 0.56rem; font-weight: 800; color: #38bdf8;
+  background: rgba(14,165,233,0.12); border-radius: 5px; padding: 3px 7px;
+}
+.day1-tip {
+  pointer-events: auto; display: inline-flex; align-items: center; gap: 8px;
+  background: rgba(15,23,42,0.92); border: 1px solid rgba(56,189,248,0.5);
+  border-radius: 999px; padding: 4px 10px; font-family: var(--font-mono); font-size: 0.62rem; color: #e2e8f0;
+}
+.tip-x {
+  background: transparent; border: none; color: #94a3b8; cursor: pointer; font-weight: 800; font-size: 0.7rem;
+}
+
 .sku-list, .upg-list { display: flex; flex-direction: column; gap: 4px; }
 .sku-btn, .upg-btn {
   display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 8px;
@@ -280,4 +299,23 @@ html, body {
   .batt-chip .kw-pos,
   .batt-chip .kw-neg,
   .batt-chip small { display: none; }
+  .day1-tip { display: none; }
+}
+
+/* Compact single-row bottom panel in phone landscape (844x390) */
+@media (max-height: 500px) {
+  #power-family-panel {
+    width: calc(100vw - 12px);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 8px;
+    gap: 10px;
+  }
+  .pf-row { align-items: center; gap: 10px; }
+  .sec-lbl { display: none; }
+  .family-row { width: 230px; flex-shrink: 0; }
+  .ab-btn { padding: 4px 3px; }
+  #market-drawer { top: 38px; bottom: 82px; width: 320px; right: 6px; left: auto; }
+  .icon-close { width: 34px; height: 34px; }
 }

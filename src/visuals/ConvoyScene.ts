@@ -96,7 +96,7 @@ export class ConvoyScene {
   private headlightCones: THREE.Mesh[] = [];
 
   private turretVisuals: Map<number, TurretVisual> = new Map();
-  private cableLines: THREE.Line[] = [];
+  private cableMeshes: THREE.Mesh[] = [];
   private rangeRing: THREE.Mesh;
 
   private zombieInst!: THREE.InstancedMesh;
@@ -268,10 +268,10 @@ export class ConvoyScene {
     this.vanGroup.add(ledStrip);
 
     // Articulated Roof Solar Array (tracks sun during Day, folds flat in Road-Trip!)
-    this.solarPanelPivot.position.set(-0.4, 2.55, 0);
-    const panelMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.25, metalness: 0.6, emissive: 0x0c4a6e, emissiveIntensity: 0.35 });
-    const panelFrame = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.1, 2.2), armorMat);
-    const panelCells = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.12, 2.0), panelMat);
+    this.solarPanelPivot.position.set(-0.2, 2.58, 0);
+    const panelMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.25, metalness: 0.55, emissive: 0x0369a1, emissiveIntensity: 0.45 });
+    const panelFrame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.1, 1.5), armorMat);
+    const panelCells = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 1.35), panelMat);
     panelCells.position.y = 0.02;
     this.solarPanelPivot.add(panelFrame, panelCells);
     this.vanGroup.add(this.solarPanelPivot);
@@ -363,8 +363,8 @@ export class ConvoyScene {
     this.barrelMeshes.clear();
     this.turretVisuals.forEach((v) => this.scene.remove(v.group));
     this.turretVisuals.clear();
-    this.cableLines.forEach((l) => this.scene.remove(l));
-    this.cableLines = [];
+    this.cableMeshes.forEach((l) => this.scene.remove(l));
+    this.cableMeshes = [];
     this.gateLeft = null;
     this.gateRight = null;
     this.citadelGroup = null;
@@ -373,39 +373,62 @@ export class ConvoyScene {
     const groundGeo = map.index === 9 ? new THREE.BoxGeometry(74, 1.2, 18) : new THREE.BoxGeometry(78, 1.2, 54);
     const ground = new THREE.Mesh(
       groundGeo,
-      new THREE.MeshStandardMaterial({ color: map.groundHex, roughness: 0.88, metalness: 0.08 })
+      new THREE.MeshStandardMaterial({ color: map.groundHex, roughness: 0.85, metalness: 0.06 })
     );
     ground.position.y = -0.6;
     ground.receiveShadow = true;
     this.envGroup.add(ground);
 
-    // Subtle Diorama Grid
-    const grid = new THREE.GridHelper(74, 24, map.neonHex, 0x1e293b);
+    // Subtle Diorama Grid (no harsh center crossline)
+    const grid = new THREE.GridHelper(74, 24, 0x334155, 0x1e293b);
     grid.position.y = 0.02;
-    (grid.material as THREE.Material).opacity = 0.14;
+    (grid.material as THREE.Material).opacity = 0.08;
     (grid.material as THREE.Material).transparent = true;
     this.envGroup.add(grid);
 
-    // Neon Lane Paths
-    const laneMat = new THREE.MeshBasicMaterial({ color: map.neonHex, transparent: true, opacity: 0.45 });
+    // Neon Lane Paths + Spawn Gate Markers
+    const laneMat = new THREE.MeshBasicMaterial({ color: map.neonHex, transparent: true, opacity: 0.55 });
     for (const lane of map.lanes) {
-      const pts = lane.map((p) => new THREE.Vector3(p.x, 0.05, p.z));
+      const pts = lane.map((p) => new THREE.Vector3(p.x, 0.06, p.z));
       const curve = new THREE.CatmullRomCurve3(pts);
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.28, 6, false), laneMat);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.34, 6, false), laneMat);
       this.envGroup.add(tube);
+
+      // Glowing spawn gate marker at lane start
+      const sp = lane[0];
+      const gate = new THREE.Mesh(
+        new THREE.RingGeometry(1.1, 1.6, 16),
+        new THREE.MeshBasicMaterial({ color: 0xff3b30, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+      );
+      gate.rotation.x = -Math.PI / 2;
+      gate.position.set(sp.x, 0.14, sp.z);
+      this.envGroup.add(gate);
     }
 
     // Biome Storytelling Props
     const propMat = new THREE.MeshStandardMaterial({ color: map.accentHex, roughness: 0.82 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6, metalness: 0.4 });
     if (map.index === 0) {
-      // Amber streetlamps
+      // Amber streetlamps + suburban fences
       for (let i = -3; i <= 2; i++) {
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 4.5, 6), darkMat);
         pole.position.set(i * 10 - 6, 2.25, -12);
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), new THREE.MeshBasicMaterial({ color: map.neonHex }));
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), new THREE.MeshBasicMaterial({ color: map.neonHex }));
         bulb.position.set(i * 10 - 6, 4.5, -12);
         this.envGroup.add(pole, bulb);
+      }
+      for (const hx of [-22, -8, 12]) {
+        const house = new THREE.Mesh(new THREE.BoxGeometry(6, 3.2, 4.5), new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.85 }));
+        house.position.set(hx, 1.6, 17);
+        house.castShadow = true;
+        this.envGroup.add(house);
+      }
+    } else if (map.index === 1) {
+      // Desert rock mesas
+      for (let i = 0; i < 8; i++) {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(2.0 + (i % 3), 0), propMat);
+        rock.position.set(-28 + i * 9, 1.1, i % 2 === 0 ? -18 : 18);
+        this.envGroup.add(rock);
       }
     } else if (map.index === 2) {
       // Alpine Pine Trees
@@ -414,6 +437,20 @@ export class ConvoyScene {
         tree.position.set(-28 + (i % 6) * 11, 2.3, i < 9 ? -18 - (i % 3) * 1.5 : 17 + (i % 3) * 1.5);
         this.envGroup.add(tree);
       }
+    } else if (map.index === 3) {
+      // Foggy Marsh: glowing bio-green swamp pools & boardwalk slabs
+      const poolMat = new THREE.MeshBasicMaterial({ color: 0x16a34a, transparent: true, opacity: 0.35 });
+      for (const [px, pz, r] of [[-18, -12, 5.5], [14, -10, 6.2], [-14, 13, 5.8], [16, 12, 5.2]]) {
+        const pool = new THREE.Mesh(new THREE.CircleGeometry(r, 18), poolMat);
+        pool.rotation.x = -Math.PI / 2;
+        pool.position.set(px, 0.08, pz);
+        this.envGroup.add(pool);
+      }
+      for (let i = 0; i < 10; i++) {
+        const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.65, 3.2, 6), propMat);
+        stump.position.set(-26 + i * 6, 1.6, i % 2 === 0 ? -17 : 17);
+        this.envGroup.add(stump);
+      }
     } else if (map.index === 6) {
       // Rail Yard Boxcars
       for (const bz of [-8, 1, 10]) {
@@ -421,6 +458,22 @@ export class ConvoyScene {
         car.position.set(-20, 1.5, bz);
         car.castShadow = true;
         this.envGroup.add(car);
+      }
+    } else if (map.index === 7) {
+      // Neon Oil Refinery: storage tanks & glowing orange pipes
+      const tankMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.4 });
+      const pipeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xc2410c, emissiveIntensity: 0.45 });
+      for (const [tx, tz] of [[-24, -16], [-12, -17], [16, -15], [-24, 16], [14, 15]]) {
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 4.6, 14), tankMat);
+        tank.position.set(tx, 2.3, tz);
+        tank.castShadow = true;
+        this.envGroup.add(tank);
+      }
+      for (const pz of [-13, 13]) {
+        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 42, 8), pipeMat);
+        pipe.rotation.z = Math.PI / 2;
+        pipe.position.set(-4, 1.1, pz);
+        this.envGroup.add(pipe);
       }
     }
 
@@ -456,24 +509,24 @@ export class ConvoyScene {
       this.envGroup.add(this.gateLeft, this.gateRight);
     }
 
-    // Hardpoint Pads
+    // Hardpoint Pads (Chassis sits cleanly on roof edges without clipping solar array)
     for (const hp of map.hardpoints) {
       const col = hp.tier === 0 ? 0x00f0ff : hp.tier === 1 ? 0x38bdf8 : 0xfbbf24;
       const pad = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.25, 1.4, 0.24, 16),
-        new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: col, emissiveIntensity: 0.28, roughness: 0.5 })
+        new THREE.CylinderGeometry(hp.tier === 0 ? 0.78 : 1.35, hp.tier === 0 ? 0.88 : 1.5, 0.22, 16),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: col, emissiveIntensity: 0.42, roughness: 0.4 })
       );
-      pad.position.set(hp.x, hp.tier === 0 ? 2.45 : 0.12, hp.z);
+      pad.position.set(hp.x, hp.tier === 0 ? 2.52 : 0.12, hp.z);
       pad.userData = { hardpointId: hp.id };
       this.envGroup.add(pad);
       this.hardpointMeshes.set(hp.id, pad);
     }
 
-    // Map 8 Explosive Fuel Barrels
-    const barrelMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x7f1d1d, emissiveIntensity: 0.4 });
+    // Map 8 Explosive Fuel Barrels (generous bright cap + larger hit area!)
+    const barrelMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.6 });
     for (const b of map.barrels) {
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 1.5, 12), barrelMat);
-      mesh.position.set(b.x, 0.75, b.z);
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 1.85, 14), barrelMat);
+      mesh.position.set(b.x, 0.92, b.z);
       mesh.userData = { barrelId: b.id };
       this.envGroup.add(mesh);
       this.barrelMeshes.set(b.id, mesh);
@@ -589,7 +642,20 @@ export class ConvoyScene {
 
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const pt = new THREE.Vector3();
-    if (this.raycaster.ray.intersectPlane(plane, pt)) return { worldPoint: pt };
+    if (this.raycaster.ray.intersectPlane(plane, pt)) {
+      // Generous proximity check for clickable Fuel Barrels & Hardpoint Pads
+      for (const [bId, mesh] of this.barrelMeshes.entries()) {
+        if (mesh.visible && Math.hypot(pt.x - mesh.position.x, pt.z - mesh.position.z) <= 2.4) {
+          return { barrelId: bId };
+        }
+      }
+      for (const [hpId, mesh] of this.hardpointMeshes.entries()) {
+        if (Math.hypot(pt.x - mesh.position.x, pt.z - mesh.position.z) <= 2.1) {
+          return { hardpointId: hpId };
+        }
+      }
+      return { worldPoint: pt };
+    }
     return {};
   }
 
@@ -618,22 +684,27 @@ export class ConvoyScene {
 
     if (mapIdx !== this.builtMapIdx) this.buildMapEnvironment(map);
 
-    // Dynamic Day/Night Lighting & Sky
+    // Dynamic Day/Night Lighting & Sky (NEVER assign shared tmpColor to scene.background!)
+    const bgColor = this.scene.background as THREE.Color;
+    const fog = this.scene.fog as THREE.FogExp2;
     if (gState === GS_DAY) {
       const sunAngle = phaseNorm * Math.PI;
-      this.sunLight.position.set(Math.cos(sunAngle) * 35, Math.max(6, Math.sin(sunAngle) * 42), 18);
-      this.sunLight.intensity = 1.2 + Math.sin(sunAngle) * 1.3;
-      this.sunLight.color.setHex(phaseNorm > 0.8 ? 0xff7b3b : 0xfff4d6);
-      this.hemiLight.intensity = 0.85;
+      this.sunLight.position.set(Math.cos(sunAngle) * 35, Math.max(10, Math.sin(sunAngle) * 44), 18);
+      this.sunLight.intensity = 1.9 + Math.sin(sunAngle) * 1.1;
+      this.sunLight.color.setHex(phaseNorm > 0.8 ? 0xff9f5a : 0xfff7e2);
+      this.hemiLight.intensity = 1.35;
       this.solarPanelPivot.rotation.z = Math.cos(sunAngle) * 0.25;
-      this.scene.background = this.tmpColor.setHex(0x1f2d42);
-      (this.scene.fog as THREE.FogExp2).color.setHex(0x1f2d42);
+      bgColor.setHex(map.index === 3 ? 0x264237 : 0x3b6088);
+      fog.color.copy(bgColor);
+      fog.density = map.index === 3 ? 0.012 : 0.0055;
     } else {
-      this.sunLight.intensity = 0.22;
-      this.hemiLight.intensity = brownout ? 0.3 : 0.48;
+      this.sunLight.intensity = 0.52;
+      this.sunLight.color.setHex(0x88b4ff);
+      this.hemiLight.intensity = brownout ? 0.42 : 0.72;
       this.solarPanelPivot.rotation.z = 0;
-      this.scene.background = this.tmpColor.setHex(brownout ? 0x090b12 : 0x0d1526);
-      (this.scene.fog as THREE.FogExp2).color.setHex(brownout ? 0x090b12 : 0x0d1526);
+      bgColor.setHex(brownout ? 0x0a0e18 : map.index === 3 ? 0x10211c : 0x111d36);
+      fog.color.copy(bgColor);
+      fog.density = map.index === 3 ? 0.015 : 0.008;
     }
 
     // Headlight cones & ASIC LEDs
@@ -699,31 +770,38 @@ export class ConvoyScene {
       }
     }
 
-    // Sync Neon Power Cables
+    // Sync Glowing Thick Neon Power Cables (real 3D tubes, not 1px lines!)
     const cCount = bridge.activeCableCount();
     const cBuf = bridge.cableSegments;
-    while (this.cableLines.length < cCount) {
-      const l = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-        new THREE.LineBasicMaterial({ color: 0x00f0ff })
+    while (this.cableMeshes.length < cCount) {
+      const m = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.11, 1.0, 6),
+        new THREE.MeshBasicMaterial({ color: 0x00f0ff })
       );
-      this.scene.add(l);
-      this.cableLines.push(l);
+      this.scene.add(m);
+      this.cableMeshes.push(m);
     }
-    for (let i = 0; i < this.cableLines.length; i++) {
-      const l = this.cableLines[i];
-      if (i >= cCount) { l.visible = false; continue; }
+    const upVec = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < this.cableMeshes.length; i++) {
+      const m = this.cableMeshes[i];
+      if (i >= cCount) { m.visible = false; continue; }
       const cb = i * CABLE_F32_STRIDE;
-      const pos = l.geometry.getAttribute('position') as THREE.BufferAttribute;
-      pos.setXYZ(0, cBuf[cb + 0], 0.25, cBuf[cb + 1]);
-      pos.setXYZ(1, cBuf[cb + 2], 0.25, cBuf[cb + 3]);
-      pos.needsUpdate = true;
+      const sx = cBuf[cb + 0];
+      const sz = cBuf[cb + 1];
+      const ex = cBuf[cb + 2];
+      const ez = cBuf[cb + 3];
+      const dx = ex - sx;
+      const dz = ez - sz;
+      const len = Math.max(0.1, Math.hypot(dx, dz));
+      m.position.set((sx + ex) * 0.5, 0.24, (sz + ez) * 0.5);
+      m.scale.set(1, len, 1);
+      m.quaternion.setFromUnitVectors(upVec, this.tmpVec.set(dx / len, 0, dz / len));
       const cState = cBuf[cb + 6] | 0;
-      const mat = l.material as THREE.LineBasicMaterial;
+      const mat = m.material as THREE.MeshBasicMaterial;
       mat.color.setHex(
         cState === CS_SEVERED ? 0xef4444 : cState === CS_EMP_ARC ? 0xa855f7 : cState === CS_STRAINED ? 0xffaa00 : 0x00f0ff
       );
-      l.visible = true;
+      m.visible = true;
     }
 
     // Sync Zombie InstancedMesh + Dedicated Boss Mesh
