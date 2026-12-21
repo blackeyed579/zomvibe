@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>ZomVibe | Top-Down Outbreak</title>
+    <title>ZomVibe: Solar Convoy</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -16,351 +16,252 @@
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
+    <div id="fx-popups"></div>
 
-    <!-- TOP HUD BAR -->
+    <!-- TOP COMMAND STRIP -->
     <header id="top-hud">
-      <div class="hud-left">
-        <button id="btn-open-menu" class="hud-pill-btn" type="button" title="Command Menu [Esc]">
-          ⏸ MENU
-        </button>
-        <div class="brand-chip">
-          <span class="brand-name">ZOMVIBE</span>
-          <span id="hud-wave-badge" class="wave-badge">LV.1 • R1/3</span>
+      <div class="hud-group left">
+        <button id="btn-open-menu" class="pill-btn" type="button">⏸ MENU</button>
+        <div class="chip brand">
+          <span class="brand-title">SOLAR CONVOY</span>
+          <strong id="hud-map-badge">M1 • 480 km</strong>
         </div>
-        <div class="stat-chip score-chip">
-          <span class="chip-lbl">PTS</span>
-          <strong id="hud-score">0</strong>
+        <div id="hud-phase-chip" class="chip phase">
+          <span id="hud-phase-lbl">☀️ DAY</span>
+          <span id="hud-wave-lbl">W1/2</span>
         </div>
-        <div class="stat-chip core-chip" title="Command Core Integrity">
-          <span class="chip-lbl">CORE</span>
-          <strong id="hud-core-hp">1500/1500</strong>
-          <div class="mini-track"><div id="hud-core-bar" class="mini-fill sky" style="width: 100%"></div></div>
-        </div>
-        <div id="hud-phase-pill" class="phase-pill">
-          <span id="hud-time-icon">☀️</span>
-          <span id="hud-time-label">DAY</span>
+        <button id="btn-start-dusk" class="cta-pill" type="button">START DUSK</button>
+        <div class="chip hp-chip">
+          <span class="lbl">VAN</span>
+          <strong id="hud-van-hp">600/600</strong>
+          <div class="bar-track"><div id="hud-van-bar" class="bar-fill sky" style="width: 100%"></div></div>
         </div>
       </div>
 
-      <div class="hud-right">
-        <div class="stat-chip energy-chip" title="Solar Grid & Battery Reserve">
-          <span id="hud-net-kw" class="kw-val positive">+10.9 kW</span>
-          <span class="chip-sep">|</span>
-          <strong id="hud-battery-kwh">70.0</strong><small>kWh</small>
-          <div class="mini-track"><div id="hud-battery-bar" class="mini-fill emerald" style="width: 82%"></div></div>
+      <div class="hud-group right">
+        <div class="chip batt-chip">
+          <span id="hud-kw-net" class="kw-pos">+0.0 kW</span>
+          <strong id="hud-batt-kwh">96.0</strong><small>kWh</small>
+          <div class="bar-track"><div id="hud-batt-bar" class="bar-fill em" style="width: 80%"></div></div>
         </div>
-
-        <div class="stat-chip btc-chip" title="Bitcoin Wallet & ASIC Throttle">
-          <strong>₿ <span id="hud-btc-balance">0.0850</span></strong>
-          <span id="hud-hashrate" class="hash-sub">140 TH/s</span>
-          <input id="miner-throttle" type="range" min="0" max="100" step="5" value="100" title="ASIC Miner Throttle" />
+        <div class="chip btc-chip">
+          <strong id="hud-btc">300 ₿</strong>
+          <span id="hud-btc-rate" class="sub-rate">+0.0/s</span>
         </div>
-
-        <div class="stat-chip ammo-chip" title="Turret & Weapon Ammo Stock">
-          <span class="chip-lbl">AMMO</span>
-          <strong id="hud-ammo-count">650</strong>
+        <div class="chip ammo-chip">
+          <span class="lbl">AMMO</span>
+          <strong id="hud-ammo">340</strong>
         </div>
-
-        <button id="btn-speed-toggle" class="hud-pill-btn" type="button" title="Toggle 1x/2x Speed [F]">
-          <span id="speed-toggle-label">1×</span>
-        </button>
-
-        <div class="zoom-group">
-          <button id="btn-zoom-out" class="hud-pill-btn" type="button" title="Zoom Out [-]">−</button>
-          <button id="btn-cam-overview" class="hud-pill-btn" type="button" title="Full Map Overview [Z]">MAP</button>
-          <button id="btn-zoom-in" class="hud-pill-btn" type="button" title="Zoom In [+]">+</button>
+        <button id="btn-speed" class="pill-btn" type="button">1×</button>
+        <div class="zoom-grp">
+          <button id="btn-zoom-out" class="pill-btn" type="button">−</button>
+          <button id="btn-map-view" class="pill-btn" type="button">MAP</button>
+          <button id="btn-zoom-in" class="pill-btn" type="button">+</button>
         </div>
-
+        <button id="btn-toggle-market" class="pill-btn accent" type="button">MARKET</button>
         <span id="hud-fps" class="fps-chip">60 FPS</span>
       </div>
     </header>
 
-    <!-- TOP CENTER BANNERS -->
+    <!-- TOP-CENTER STACK -->
     <div id="top-center-stack">
-      <button id="hud-quick-launch" class="quick-launch-pill hidden" type="button">
-        ☀️ NIGHT IN 28s • 19 ZOMBIES — 🚨 LAUNCH WAVE (+₿0.0080)
-      </button>
-
       <div id="hud-boss-bar" class="hidden">
-        <div class="boss-row">
-          <span id="boss-name">👑 ALPHA JUGGERNAUT</span>
-          <span id="boss-phase-badge" class="boss-phase">PHASE 1</span>
-          <span id="boss-hp-text">1150 / 1150</span>
+        <div class="boss-head">
+          <span>👑 APEX BEHEMOTH — THE BRIDGEBREAKER</span>
+          <span id="boss-phase-tag" class="phase-tag">PHASE 1</span>
+          <span id="boss-hp-pct">100%</span>
         </div>
         <div class="boss-track"><div id="boss-hp-fill" class="boss-fill" style="width: 100%"></div></div>
       </div>
-
-      <div id="sector-banner" class="hidden">
-        <span id="sector-banner-badge">S1 • OUTPOST</span>
-        <strong id="sector-banner-title">Outpost Crossroads</strong>
-        <span id="sector-banner-sub">4-Way Industrial Ruins</span>
-      </div>
-
-      <div id="hud-event-pill" class="hidden"></div>
-      <div id="hud-combo-badge" class="hidden">🔥 5x STREAK</div>
-      <div id="alert-banner" class="hidden"></div>
+      <div id="hud-alert" class="hidden"></div>
+      <div id="hud-intel-pill" class="hidden"></div>
     </div>
 
-    <!-- TOAST FEED -->
-    <div id="toast-feed" aria-live="polite"></div>
+    <!-- BOTTOM-LEFT: 3-BUS POWER & FAMILY CREW -->
+    <aside id="power-family-panel" class="panel">
+      <div class="pf-row">
+        <div class="pf-col">
+          <span class="sec-lbl">ASIC MINERS</span>
+          <div class="mode-row">
+            <button class="mode-btn" data-mode="0" type="button">OFF</button>
+            <button class="mode-btn active" data-mode="1" type="button">ECO</button>
+            <button class="mode-btn" data-mode="2" type="button">FULL</button>
+            <button class="mode-btn ovr" data-mode="3" type="button">OVR</button>
+          </div>
+          <div class="heat-row">
+            <span>HEAT</span>
+            <div class="heat-track"><div id="hud-heat-fill" class="heat-fill" style="width: 0%"></div></div>
+            <strong id="hud-heat-val">0°</strong>
+          </div>
+        </div>
+        <div class="pf-col dim-col">
+          <label for="light-slider">LIGHTS <strong id="light-val">90%</strong></label>
+          <input id="light-slider" type="range" min="50" max="100" step="5" value="90" />
+          <label class="chk-lbl"><input id="chk-def-priority" type="checkbox" checked /> AUTO-OFF &lt;20%</label>
+        </div>
+      </div>
 
-    <!-- STRUCTURE UPGRADE / EVOLVE / SELL INSPECTOR -->
-    <div id="structure-inspector" class="hud-panel hidden" role="dialog" aria-label="Structure Inspector">
-      <div class="si-header">
+      <div class="family-row">
+        <button id="btn-ab-dad" class="ab-btn dad" type="button" title="Dad: Surge Repair [Q] — +25% HP & reconnect cables">
+          <span class="ab-key">Q</span><strong>DAD</strong><small id="cd-dad">REPAIR</small>
+        </button>
+        <button id="btn-ab-mom" class="ab-btn mom" type="button" title="Mom: Drone Strafe [W] — 16m kinetic sweep">
+          <span class="ab-key">W</span><strong>MOM</strong><small id="cd-mom">STRAFE</small>
+        </button>
+        <button id="btn-ab-kids" class="ab-btn kids" type="button" title="Kids: Decoy Horn + 1.75x BTC Turbo [E]">
+          <span class="ab-key">E</span><strong>KIDS</strong><small id="cd-kids">DECOY</small>
+        </button>
+      </div>
+    </aside>
+
+    <!-- RIGHT DRAWER: CITADEL DRONE MARKET & VAN UPGRADES -->
+    <aside id="market-drawer" class="panel">
+      <div class="drawer-head">
         <div>
-          <strong id="si-title">AUTO-RIFLE TURRET</strong>
-          <span id="si-tier-badge" class="si-tier">MK 1</span>
+          <h3>CITADEL DRONE MARKET</h3>
+          <span id="hud-drone-eta">ETA: 42s • DAY RATE</span>
         </div>
-        <button id="btn-si-close" class="close-x" type="button" aria-label="Close">✕</button>
+        <button id="btn-close-market" class="icon-close" type="button">✕</button>
       </div>
-      <div id="si-desc" class="si-desc">Upgrade or salvage structure</div>
-      <div class="si-hp-row">
-        <span id="si-hp-text">320 / 320 HP</span>
-        <button id="btn-si-repair" class="si-mini-btn" type="button">REPAIR</button>
-      </div>
-      <div class="si-actions">
-        <button id="btn-si-upgrade" class="si-btn si-up" type="button">
-          <span id="si-upgrade-lbl">UPGRADE TO MK 2</span>
-          <strong id="si-upgrade-cost">₿0.0320</strong>
-        </button>
-        <div id="si-branches" class="si-branches hidden">
-          <button id="btn-si-branch-a" class="si-btn si-br-a" type="button">
-            <span class="br-tag">BRANCH A</span>
-            <strong id="si-br-a-name">Vulcan Shredder</strong>
-            <span id="si-br-a-desc" class="br-desc">+70% fire rate</span>
-          </button>
-          <button id="btn-si-branch-b" class="si-btn si-br-b" type="button">
-            <span class="br-tag">BRANCH B</span>
-            <strong id="si-br-b-name">Depleted AP Gun</strong>
-            <span id="si-br-b-desc" class="br-desc">+65% DMG &amp; pierce</span>
-          </button>
+      <div id="market-sku-list" class="sku-list"></div>
+
+      <button id="btn-recon" class="recon-btn" type="button">
+        <span>📡 LAUNCH RECON MICRO-DRONE</span>
+        <strong>6.0 kWh</strong>
+      </button>
+
+      <div class="drawer-subhead">VAN SYSTEMS (TIERS 1–4)</div>
+      <div id="van-upgrade-list" class="upg-list"></div>
+    </aside>
+
+    <!-- HARDPOINT BUILD / UPGRADE POPUP -->
+    <div id="hp-popup" class="panel hidden">
+      <div class="drawer-head">
+        <div>
+          <h3 id="hp-title">HARDPOINT #1</h3>
+          <span id="hp-subtitle">Select turret to deploy</span>
         </div>
-        <button id="btn-si-sell" class="si-btn si-sell" type="button">
-          <span>SALVAGE (70% ₿)</span>
-          <strong id="si-sell-amt">+₿0.0182</strong>
-        </button>
+        <button id="btn-hp-close" class="icon-close" type="button">✕</button>
+      </div>
+      <div id="hp-build-grid" class="hp-grid"></div>
+      <div id="hp-manage-box" class="hidden">
+        <div id="hp-stat-line" class="hp-stat"></div>
+        <div id="hp-upgrade-actions" class="hp-upg-btns"></div>
+        <button id="btn-hp-repair-cable" class="action-btn warn hidden" type="button">REPAIR CABLE (30 ₿)</button>
+        <button id="btn-hp-sell" class="action-btn danger" type="button">SALVAGE (65% ₿)</button>
       </div>
     </div>
 
-    <!-- BOTTOM COMMANDER & BUILD BAR -->
-    <footer id="bottom-hud">
-      <!-- Commander Vitals, Weapons & Abilities -->
-      <div id="commander-panel" class="hud-panel">
-        <div class="vitals-col">
-          <div class="vital-row">
-            <span>HP</span>
-            <div class="vital-track"><div id="hud-player-hp-bar" class="vital-fill hp" style="width: 100%"></div></div>
-            <strong id="hud-player-hp">180</strong>
-          </div>
-          <div class="vital-row">
-            <span>SHD</span>
-            <div class="vital-track"><div id="hud-player-shd-bar" class="vital-fill shd" style="width: 100%"></div></div>
-            <strong id="hud-player-shd">60</strong>
-          </div>
-        </div>
-
-        <div class="weapons-row" role="group" aria-label="Commander Weapons">
-          <button id="wep-rifle" class="wep-btn active" type="button" title="M4 Rifle (1 Ammo)">
-            <strong>M4</strong><span>OWNED</span>
-          </button>
-          <button id="wep-shotgun" class="wep-btn" type="button" title="Combat Shotgun (Unlock ₿0.045)">
-            <strong>SHG</strong><span id="wep-shotgun-sub">₿0.045</span>
-          </button>
-          <button id="wep-plasma" class="wep-btn" type="button" title="Plasma Carbine (Uses kWh! Unlock ₿0.075)">
-            <strong>PLS</strong><span id="wep-plasma-sub">₿0.075</span>
-          </button>
-        </div>
-
-        <div class="tactical-row">
-          <button id="btn-dash" class="tac-btn" type="button" title="Tactical Dash [Space]">
-            <span>DASH</span><small id="cd-dash">SPACE</small>
-          </button>
-          <button id="btn-emp" class="tac-btn emp" type="button" title="Tesla EMP [G] (6 kWh)">
-            <span>EMP</span><small id="cd-emp">6kWh</small>
-          </button>
-          <button id="btn-orbital" class="tac-btn ion" type="button" title="Orbital Ion Beam [H] (₿0.028 + 10kWh)">
-            <span>ION</span><small id="cd-orbital">₿.028</small>
-          </button>
-        </div>
-      </div>
-
-      <!-- Free-Placement Build Hotbar -->
-      <div id="build-hotbar" class="hud-panel" role="toolbar" aria-label="Base Build Menu">
-        <div id="build-grid" class="build-grid"></div>
-        <button id="btn-cancel-build" class="cancel-build-btn hidden" type="button">
-          CANCEL [ESC]
-        </button>
-      </div>
-    </footer>
-
-    <!-- MOBILE TWIN-STICK & QUICK ACTION LAYER -->
-    <div id="mobile-touch-layer" aria-hidden="true">
-      <div id="touch-move-pad" class="touch-pad left-pad">
-        <div id="touch-move-knob" class="touch-knob"></div>
-        <span class="pad-label">MOVE</span>
-      </div>
-
-      <div id="touch-fire-pad" class="touch-pad right-pad">
-        <div id="touch-fire-knob" class="touch-knob fire"></div>
-        <span class="pad-label">FIRE</span>
-      </div>
-
-      <div id="mobile-action-strip">
-        <button id="mob-btn-dash" class="mob-act-btn" type="button">DASH</button>
-        <button id="mob-btn-build" class="mob-act-btn build" type="button">BUILD</button>
-        <button id="mob-btn-place" class="mob-act-btn place hidden" type="button">DROP HERE</button>
+    <!-- DAWN CARGO PACK-UP MODAL -->
+    <div id="packup-modal" class="modal-backdrop hidden">
+      <div class="modal-card panel">
+        <h2>DAWN — PACK TURRETS FOR CONVOY</h2>
+        <p id="packup-sub">Select ground turrets to carry to the next map. Unpacked turrets auto-salvage at 65% ₿.</p>
+        <div id="packup-list" class="packup-list"></div>
+        <button id="btn-confirm-migration" class="primary-btn" type="button">DEPART TO NEXT REGION →</button>
       </div>
     </div>
 
-    <!-- PAUSE / COMMAND MENU MODAL -->
-    <div id="pause-menu-modal" class="modal-backdrop hidden">
-      <div class="menu-panel hud-panel">
-        <div class="menu-header">
+    <!-- ROAD-TRIP CINEMATIC OVERLAY -->
+    <div id="roadtrip-overlay" class="hidden">
+      <div class="rt-banner panel">
+        <strong id="rt-title">DRIVING TO NEXT REGION...</strong>
+        <span id="rt-odo">480 km → 430 km</span>
+        <button id="btn-skip-rt" class="pill-btn" type="button">SKIP [SPACE]</button>
+      </div>
+    </div>
+
+    <!-- ROADSIDE DILEMMA MODAL -->
+    <div id="dilemma-modal" class="modal-backdrop hidden">
+      <div class="modal-card panel">
+        <span class="badge-tag">ROADSIDE DILEMMA</span>
+        <h2 id="dilemma-title">Stranded EV Convoy</h2>
+        <div id="dilemma-choices" class="dilemma-grid"></div>
+      </div>
+    </div>
+
+    <!-- PAUSE / COMMAND MENU -->
+    <div id="pause-modal" class="modal-backdrop hidden">
+      <div class="modal-card panel wide">
+        <div class="drawer-head">
           <div>
-            <h2>ZOMVIBE COMMAND MENU</h2>
-            <p id="menu-level-subtitle">Sector 01: Outpost Crossroads</p>
+            <h2>ZOMVIBE: SOLAR CONVOY</h2>
+            <span id="pause-sub">Map 1 / 10</span>
           </div>
-          <span class="pause-pill">PAUSED</span>
+          <button id="btn-pause-close" class="icon-close" type="button">✕</button>
         </div>
 
-        <div class="menu-current-grid">
-          <div class="stat-tile"><span>CURRENT LEVEL</span><strong id="menu-curr-level">Lv.1</strong></div>
-          <div class="stat-tile"><span>ROUND</span><strong id="menu-curr-round">R1/3</strong></div>
-          <div class="stat-tile"><span>SCORE</span><strong id="menu-curr-score">0</strong></div>
-          <div class="stat-tile"><span>KILLS</span><strong id="menu-curr-kills">0</strong></div>
+        <div class="menu-ctrl-row">
+          <label>🔊 AUDIO <strong id="vol-val">50%</strong> <input id="vol-slider" type="range" min="0" max="100" step="5" value="50" /></label>
+          <button id="btn-bloom-toggle" class="pill-btn active" type="button">BLOOM: ON</button>
+          <button id="btn-pause-logout" class="pill-btn" type="button">ACCOUNT</button>
         </div>
 
-        <div class="menu-controls-row">
-          <div class="menu-ctrl-box">
-            <span>DIFFICULTY</span>
-            <div class="diff-pills">
-              <button type="button" class="diff-btn active" data-diff="normal">NORMAL</button>
-              <button type="button" class="diff-btn" data-diff="hard">HARD</button>
-              <button type="button" class="diff-btn" data-diff="ultrahard">ULTRA</button>
-            </div>
-          </div>
-          <div class="menu-ctrl-box">
-            <label for="menu-sfx-volume">🔊 SFX <strong id="menu-sfx-val">55%</strong></label>
-            <input type="range" id="menu-sfx-volume" min="0" max="100" step="5" value="55" />
-          </div>
-        </div>
+        <div class="drawer-subhead">CAMPAIGN MAP QUICK-JUMP (1–10)</div>
+        <div id="map-jump-grid" class="map-jump-grid"></div>
 
-        <div class="menu-hotkeys-strip">
-          <strong>CONTROLS:</strong> [WASD] Move · Mouse Aim/Fire · [Space] Dash · [E] Repair Nearby · [1–0] Build · Click Turret: Upgrade/Sell · [G] EMP · [H] Ion Beam · [Z] Full Map
-        </div>
+        <div class="drawer-subhead">LEADERBOARD (<span id="lb-user-lbl">Guest</span>)</div>
+        <table class="lb-table">
+          <thead><tr><th>#</th><th>Commander</th><th>Score</th><th>Map</th><th>Kills</th></tr></thead>
+          <tbody id="lb-tbody"></tbody>
+        </table>
 
-        <div class="menu-section">
-          <h3>SECTOR QUICK-JUMP (4 TOP-DOWN BIOMES)</h3>
-          <div class="menu-sector-jump-row">
-            <button type="button" class="sector-jump-btn" data-jump-sector="1">
-              <strong>S1 • OUTPOST</strong><span>Crossroads Ruins</span>
-            </button>
-            <button type="button" class="sector-jump-btn" data-jump-sector="2">
-              <strong>S2 • BLIZZARD</strong><span>Frozen Substation</span>
-            </button>
-            <button type="button" class="sector-jump-btn" data-jump-sector="3">
-              <strong>S3 • BRIDGE</strong><span>Twin Canal Bridges</span>
-            </button>
-            <button type="button" class="sector-jump-btn" data-jump-sector="4">
-              <strong>S4 • TOXIC</strong><span>Bio-Ruins (1.6× PTS)</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="menu-section">
-          <div class="section-header-row">
-            <h3>HIGH SCORES &amp; LEADERBOARD</h3>
-            <span class="account-pill" id="menu-account-badge">Guest</span>
-          </div>
-          <table class="highscore-table">
-            <thead>
-              <tr><th>Mode</th><th>Best Score</th><th>Best Level</th><th>Best Round</th><th>Max Kills</th></tr>
-            </thead>
-            <tbody id="menu-highscore-tbody"></tbody>
-          </table>
-          <table class="highscore-table" style="margin-top: 8px">
-            <thead>
-              <tr><th>#</th><th>Commander</th><th>Score</th><th>Level / Round</th><th>Kills</th></tr>
-            </thead>
-            <tbody id="menu-leaderboard-tbody"></tbody>
-          </table>
-        </div>
-
-        <div class="menu-actions">
-          <button id="btn-menu-resume" class="primary-action-btn" type="button">RESUME (ESC)</button>
-          <button id="btn-menu-restart" class="secondary-action-btn" type="button">RESTART S1</button>
-          <button id="btn-menu-logout" class="ghost-action-btn" type="button">SWITCH ACCOUNT</button>
+        <div class="modal-actions">
+          <button id="btn-resume" class="primary-btn" type="button">RESUME</button>
+          <button id="btn-retry-map" class="secondary-btn" type="button">RETRY MAP</button>
+          <button id="btn-restart-camp" class="danger-btn" type="button">NEW CAMPAIGN</button>
         </div>
       </div>
     </div>
 
-    <!-- LOGIN / WELCOME OVERLAY -->
+    <!-- TITLE / AUTH OVERLAY -->
     <div id="auth-overlay" class="modal-backdrop">
-      <div class="auth-card hud-panel">
+      <div class="auth-card panel">
         <div class="auth-left">
-          <span class="auth-badge">ZOMVIBE.COM // TOP-DOWN OUTBREAK</span>
-          <h1>FIGHT. BUILD. MINE BITCOIN.</h1>
-          <p class="auth-tagline">
-            Command the front lines from above with tactical flashlights, free-placement maze turrets, solar grids, and drone dropships.
-          </p>
-          <ul class="auth-features">
-            <li>🔦 Real-time <strong>Flashlight &amp; Spotlight</strong> night combat</li>
-            <li>🧱 Free-place <strong>Turrets, Walls, Solar &amp; ASIC Rigs</strong> anywhere</li>
-            <li>🛰️ Swarm <strong>Dropship Drones</strong>, Shotguns, Plasma &amp; Ion Beams</li>
+          <span class="badge-tag">ZOMVIBE.COM // 3D SOLAR CONVOY</span>
+          <h1>DRIVE. MINE. SURVIVE TO THE CITADEL.</h1>
+          <p>Lead a family in an armored camper van across 10 regions (480 km → 0 km). Balance solar wattage, ASIC Bitcoin mining, drone logistics, neon cables, and 12 turret evolutions.</p>
+          <ul>
+            <li>⚡ Real <strong>3-Bus Power &amp; Brownout</strong> physics</li>
+            <li>🛸 <strong>Citadel Drone Market</strong> with live scarcity pricing</li>
+            <li>👑 <strong>10 Biomes</strong> culminating in the Apex Behemoth bridge siege</li>
           </ul>
         </div>
-
         <div class="auth-right">
           <div id="auth-welcome-back" class="hidden">
             <h2 id="auth-welcome-name">Welcome back!</h2>
-            <div id="auth-welcome-stats" class="welcome-stats"></div>
-            <button id="btn-auth-play-now" class="primary-action-btn" type="button">ENTER BATTLEFIELD</button>
-            <button id="btn-auth-switch" class="ghost-action-btn" type="button" style="margin-top: 8px">SWITCH ACCOUNT</button>
+            <p id="auth-welcome-stats"></p>
+            <button id="btn-auth-play-now" class="primary-btn" type="button">START CONVOY</button>
+            <button id="btn-auth-switch" class="secondary-btn" type="button" style="margin-top:8px">SWITCH ACCOUNT</button>
           </div>
-
           <div id="auth-form-container">
             <div class="auth-tabs">
-              <button id="tab-login" class="auth-tab active" type="button">SIGN IN</button>
-              <button id="tab-register" class="auth-tab" type="button">CREATE ACCOUNT</button>
+              <button id="tab-login" class="tab-btn active" type="button">SIGN IN</button>
+              <button id="tab-register" class="tab-btn" type="button">SIGN UP</button>
             </div>
             <form id="auth-form">
-              <div class="input-group">
-                <label for="auth-username">Commander Username</label>
-                <input id="auth-username" type="text" minlength="3" maxlength="20" required placeholder="CyberWolf99" />
-              </div>
-              <div class="input-group">
-                <label for="auth-password">Password</label>
-                <input id="auth-password" type="password" minlength="4" required placeholder="Min 4 chars" />
-              </div>
-              <div id="auth-error" class="auth-error hidden"></div>
-              <button id="btn-auth-submit" class="primary-action-btn" type="submit">SIGN IN &amp; PLAY</button>
+              <input id="auth-username" type="text" placeholder="Username (min 3)" minlength="3" maxlength="20" required />
+              <input id="auth-password" type="password" placeholder="Password (min 4)" minlength="4" required />
+              <div id="auth-error" class="err-msg hidden"></div>
+              <button id="btn-auth-submit" class="primary-btn" type="submit">SIGN IN &amp; LAUNCH</button>
             </form>
-            <button id="btn-play-guest" class="ghost-action-btn" type="button" style="margin-top: 10px">
-              PLAY AS GUEST
-            </button>
-            <div id="auth-storage-note" class="auth-note">Checking leaderboard...</div>
+            <button id="btn-play-guest" class="secondary-btn" type="button" style="margin-top:8px">PLAY AS GUEST</button>
+            <div id="auth-note" class="auth-note">Checking zomvibe.com leaderboard...</div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- ROGUELITE SECTOR PERK MODAL -->
-    <div id="perk-modal" class="modal-backdrop hidden">
-      <div class="perk-panel hud-panel">
-        <div class="perk-header">
-          <span class="perk-badge">SECTOR CLEARED</span>
-          <h2>CHOOSE 1 COMMANDER PERK</h2>
+    <!-- VICTORY / DEFEAT MODAL -->
+    <div id="end-modal" class="modal-backdrop hidden">
+      <div class="modal-card panel center">
+        <span id="end-badge" class="badge-tag">CAMPAIGN COMPLETE</span>
+        <h2 id="end-title">CITADEL GATES REACHED!</h2>
+        <div id="end-stats" class="end-stats"></div>
+        <div class="modal-actions">
+          <button id="btn-end-retry" class="secondary-btn" type="button">RETRY MAP</button>
+          <button id="btn-end-restart" class="primary-btn" type="button">PLAY AGAIN</button>
         </div>
-        <div id="perk-cards-grid" class="perk-cards-grid"></div>
-      </div>
-    </div>
-
-    <!-- GAME OVER MODAL -->
-    <div id="modal-overlay" class="modal-backdrop hidden">
-      <div class="menu-panel hud-panel gameover-panel">
-        <h2>COMMAND CORE BREACHED</h2>
-        <div id="modal-stats" class="gameover-stats"></div>
-        <button id="btn-restart" class="primary-action-btn" type="button">REBOOT SECTOR 01</button>
       </div>
     </div>
 

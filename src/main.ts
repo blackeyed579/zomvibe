@@ -1,305 +1,136 @@
 import './style.css';
-import { SoundFX } from './audio/SoundFX';
+import { ConvoyAudio } from './audio/ConvoyAudio';
 import { AuthService } from './services/AuthService';
-import { BUILD_CATALOG, GameState } from './state/GameState';
-import { TILE_SIZE } from './topdown/MapData';
-import { TopDownEngine } from './topdown/TopDownEngine';
-import { TopDownRenderer } from './topdown/TopDownRenderer';
+import { GS_ROADTRIP } from './sim/SpecData';
+import { WasmBridge } from './sim/WasmBridge';
 import { HudController } from './ui/HudController';
+import { ConvoyScene } from './visuals/ConvoyScene';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
-const state = new GameState();
-const sfx = new SoundFX();
+const popupLayer = document.getElementById('fx-popups');
+
+const bridge = new WasmBridge();
+const audio = new ConvoyAudio();
 const auth = new AuthService();
-const engine = new TopDownEngine(state, sfx);
-const renderer = new TopDownRenderer(canvas);
-const hud = new HudController(state, engine, sfx, auth);
+const scene = new ConvoyScene(canvas, popupLayer);
+const hud = new HudController(bridge, scene, audio, auth);
 
-window.addEventListener('pointerdown', () => sfx.unlock(), { once: true, passive: true });
-window.addEventListener('resize', () => renderer.resize());
+scene.onFxEvent = (type) => audio.handleFxEvent(type);
 
-// Input State
-const keys = new Set<string>();
-let pointerScreenX = window.innerWidth * 0.5;
-let pointerScreenY = window.innerHeight * 0.35;
-let mouseFiring = false;
-let isMobileTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+window.addEventListener('pointerdown', () => audio.unlock(), { once: true, passive: true });
+window.addEventListener('resize', () => scene.resize());
 
-// Mobile Virtual Twin-Stick State
-let joyMoveX = 0;
-let joyMoveY = 0;
-let joyFireActive = false;
-
-window.addEventListener('keydown', (e) => {
-  const tag = (e.target as HTMLElement | null)?.tagName;
-  if (tag === 'INPUT' && (e.target as HTMLInputElement).type !== 'range') return;
-  if (!document.getElementById('auth-overlay')?.classList.contains('hidden')) return;
-
-  const k = e.key.toLowerCase();
-  keys.add(k);
-
-  if (e.key === 'Escape' || k === 'p') {
-    if (state.selectedBuild) {
-      state.selectedBuild = null;
-      hud.forceUpdate();
-    } else if (state.selectedStructureId !== null) {
-      state.selectedStructureId = null;
-      hud.forceUpdate();
-    } else {
-      hud.togglePauseMenu();
-    }
-    return;
-  }
-
-  if (state.isPaused || state.phase === 'gameover') return;
-
-  if (e.code === 'Space' || k === 'shift') {
-    e.preventDefault();
-    const mx = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
-    const my = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
-    engine.triggerDash(mx, my);
-    return;
-  }
-
-  if (k === 'g') {
-    engine.triggerEmp();
-    hud.forceUpdate();
-    return;
-  }
-  if (k === 'h') {
-    const { wx, wy } = renderer.screenToWorld(pointerScreenX, pointerScreenY, engine);
-    engine.triggerOrbital(wx, wy);
-    hud.forceUpdate();
-    return;
-  }
-  if (k === 'f') {
-    hud.toggleSpeed();
-    return;
-  }
-  if (k === 'z') {
-    hud.toggleOverview();
-    return;
-  }
-  if (e.key === '-' || e.key === '_') {
-    hud.adjustZoom(-0.14);
-    return;
-  }
-  if (e.key === '+' || e.key === '=') {
-    hud.adjustZoom(0.14);
-    return;
-  }
-
-  // Hotkeys [1..0] for Build Hotbar
-  const match = BUILD_CATALOG.find((item) => item.hotkey === e.key);
-  if (match) {
-    if (match.instantDrop) {
-      engine.requestBuild(0, 0, 'ammo_drop');
-    } else {
-      state.selectedBuild = state.selectedBuild === match.id ? null : match.id;
-      state.selectedStructureId = null;
-    }
-    hud.forceUpdate();
-  }
-});
-
-window.addEventListener('keyup', (e) => {
-  keys.delete(e.key.toLowerCase());
-});
-
-canvas.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'touch') return;
-  isMobileTouch = false;
-  pointerScreenX = e.clientX;
-  pointerScreenY = e.clientY;
-});
-
-canvas.addEventListener('contextmenu', (e) => {
-  e.preventDefault();
-  if (state.selectedBuild) {
-    state.selectedBuild = null;
-    hud.forceUpdate();
-    return;
-  }
-  const { wx, wy } = renderer.screenToWorld(e.clientX, e.clientY, engine);
-  const st = engine.getStructureAtWorld(wx, wy, 36);
-  state.selectedStructureId = st ? st.id : null;
-  hud.forceUpdate();
-});
+// Raycast interaction & camera orbit/zoom
+let dragging = false;
+let downX = 0;
+let downY = 0;
+let lastX = 0;
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'touch') {
-    isMobileTouch = true;
-    const { wx, wy } = renderer.screenToWorld(e.clientX, e.clientY, engine);
-    if (state.selectedBuild) {
-      const col = Math.floor(wx / TILE_SIZE);
-      const row = Math.floor(wy / TILE_SIZE);
-      engine.requestBuild(col, row, state.selectedBuild);
-      hud.forceUpdate();
-      return;
-    }
-    const st = engine.getStructureAtWorld(wx, wy, 38);
-    if (st) {
-      state.selectedStructureId = st.id;
-      hud.forceUpdate();
-    }
-    return;
-  }
-
-  if (e.button !== 0 || state.isPaused || state.phase === 'gameover') return;
-  pointerScreenX = e.clientX;
-  pointerScreenY = e.clientY;
-  const { wx, wy } = renderer.screenToWorld(e.clientX, e.clientY, engine);
-
-  // Build Mode Placement
-  if (state.selectedBuild) {
-    const col = Math.floor(wx / TILE_SIZE);
-    const row = Math.floor(wy / TILE_SIZE);
-    engine.requestBuild(col, row, state.selectedBuild);
-    hud.forceUpdate();
-    return;
-  }
-
-  // Click on placed structure to open Upgrade / Evolve / Salvage Inspector
-  const hitStruct = engine.getStructureAtWorld(wx, wy, 28);
-  if (hitStruct) {
-    state.selectedStructureId = hitStruct.id;
-    hud.forceUpdate();
-    return;
-  }
-
-  // Otherwise clear inspector and fire weapon!
-  if (state.selectedStructureId !== null) {
-    state.selectedStructureId = null;
-    hud.forceUpdate();
-  }
-  mouseFiring = true;
+  dragging = true;
+  downX = e.clientX;
+  downY = e.clientY;
+  lastX = e.clientX;
 });
 
-window.addEventListener('pointerup', () => {
-  mouseFiring = false;
+window.addEventListener('pointermove', (e) => {
+  if (!dragging || hud.paused) return;
+  const dx = e.clientX - lastX;
+  lastX = e.clientX;
+  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) {
+    scene.camYaw -= dx * 0.005;
+  }
+});
+
+window.addEventListener('pointerup', (e) => {
+  if (!dragging) return;
+  dragging = false;
+  if (hud.paused) return;
+
+  if (bridge.hudSnapshot[0] === GS_ROADTRIP) {
+    bridge.skipRoadTrip();
+    return;
+  }
+
+  if (Math.hypot(e.clientX - downX, e.clientY - downY) <= 7) {
+    const hit = scene.raycastClick(e.clientX, e.clientY);
+    if (hit.barrelId !== undefined) {
+      bridge.cmdDetonateBarrel(hit.barrelId);
+    } else if (hit.hardpointId !== undefined) {
+      hud.selectHardpoint(hit.hardpointId);
+    } else {
+      hud.selectHardpoint(null);
+    }
+  }
 });
 
 canvas.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault();
-    hud.adjustZoom(e.deltaY > 0 ? -0.09 : 0.09);
+    scene.isOverview = false;
+    scene.camDist = Math.max(22, Math.min(72, scene.camDist + (e.deltaY > 0 ? 3.5 : -3.5)));
   },
   { passive: false }
 );
 
-// Virtual Twin-Stick Setup
-function bindVirtualPad(
-  padId: string,
-  knobId: string,
-  onUpdate: (dx: number, dy: number, active: boolean) => void
-): void {
-  const pad = document.getElementById(padId);
-  const knob = document.getElementById(knobId);
-  if (!pad || !knob) return;
-  let activeId: number | null = null;
-  const maxR = 32;
+// Keyboard hotkeys
+window.addEventListener('keydown', (e) => {
+  const tag = (e.target as HTMLElement | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (!document.getElementById('auth-overlay')?.classList.contains('hidden')) return;
 
-  const updateStick = (clientX: number, clientY: number, active: boolean) => {
-    const rect = pad.getBoundingClientRect();
-    const cx = rect.left + rect.width * 0.5;
-    const cy = rect.top + rect.height * 0.5;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
-    const dist = Math.hypot(dx, dy);
-    if (dist > maxR) {
-      dx = (dx / dist) * maxR;
-      dy = (dy / dist) * maxR;
-    }
-    knob.style.transform = `translate(${dx}px, ${dy}px)`;
-    onUpdate(dx / maxR, dy / maxR, active);
-  };
-
-  pad.addEventListener('pointerdown', (e) => {
+  const k = e.key.toLowerCase();
+  if (e.key === 'Escape') {
+    hud.selectHardpoint(null);
+    hud.setPaused(!hud.paused);
+  } else if (e.code === 'Space' && bridge.hudSnapshot[0] === GS_ROADTRIP) {
     e.preventDefault();
-    isMobileTouch = true;
-    activeId = e.pointerId;
-    pad.setPointerCapture(e.pointerId);
-    updateStick(e.clientX, e.clientY, true);
-  });
-  pad.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== activeId) return;
-    updateStick(e.clientX, e.clientY, true);
-  });
-  const end = (e: PointerEvent) => {
-    if (e.pointerId !== activeId) return;
-    activeId = null;
-    knob.style.transform = 'translate(0px, 0px)';
-    onUpdate(0, 0, false);
-  };
-  pad.addEventListener('pointerup', end);
-  pad.addEventListener('pointercancel', end);
-}
-
-bindVirtualPad('touch-move-pad', 'touch-move-knob', (dx, dy) => {
-  joyMoveX = dx;
-  joyMoveY = dy;
-});
-bindVirtualPad('touch-fire-pad', 'touch-fire-knob', (dx, dy, active) => {
-  joyFireActive = active;
-  if (active && Math.hypot(dx, dy) > 0.25) {
-    engine.player.aimAngle = Math.atan2(dy, dx);
+    bridge.skipRoadTrip();
+  } else if (k === 'q') {
+    hud.triggerAbility(0);
+  } else if (k === 'w') {
+    hud.triggerAbility(1);
+  } else if (k === 'e') {
+    hud.triggerAbility(2);
+  } else if (k === 'z') {
+    scene.isOverview = !scene.isOverview;
   }
 });
 
 // Main 60 FPS Loop
 let lastMs = performance.now();
 let hudAccum = 0;
-let fpsCount = 0;
-let fpsWindow = 0;
-let maxFrame = 0;
+let fpsFrames = 0;
+let fpsMs = 0;
+let currentFps = 60;
 
-function frame(now: number): void {
-  requestAnimationFrame(frame);
+function loop(now: number): void {
+  requestAnimationFrame(loop);
   const rawMs = now - lastMs;
   const rawDt = Math.min(0.05, rawMs / 1000);
   lastMs = now;
 
-  fpsCount++;
-  fpsWindow += rawMs;
-  if (rawMs > maxFrame) maxFrame = rawMs;
-  if (fpsWindow >= 500) {
-    state.fps = Math.round((fpsCount * 1000) / fpsWindow);
-    state.frameMs = fpsWindow / fpsCount;
-    state.maxFrameMs = maxFrame;
-    fpsCount = 0;
-    fpsWindow = 0;
-    maxFrame = 0;
+  fpsFrames++;
+  fpsMs += rawMs;
+  if (fpsMs >= 500) {
+    currentFps = Math.round((fpsFrames * 1000) / fpsMs);
+    fpsFrames = 0;
+    fpsMs = 0;
   }
 
-  const dt = state.isPaused ? 0 : rawDt * state.gameSpeed;
-
-  const kbX = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
-  const kbY = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
-  const moveX = Math.abs(joyMoveX) > 0.08 ? joyMoveX : kbX;
-  const moveY = Math.abs(joyMoveY) > 0.08 ? joyMoveY : kbY;
-
-  const { wx, wy } = renderer.screenToWorld(pointerScreenX, pointerScreenY, engine);
-
-  engine.update(dt, {
-    moveX,
-    moveY,
-    aimWorldX: isMobileTouch ? engine.player.x + Math.cos(engine.player.aimAngle) * 180 : wx,
-    aimWorldY: isMobileTouch ? engine.player.y + Math.sin(engine.player.aimAngle) * 180 : wy,
-    firing: mouseFiring || joyFireActive,
-    autoAimNearest: isMobileTouch && joyFireActive,
-    repairing: keys.has('e'),
-  });
-
-  renderer.render(engine, rawDt, pointerScreenX, pointerScreenY, isMobileTouch);
+  if (!hud.paused) {
+    bridge.tick(rawDt * hud.gameSpeed);
+  }
+  scene.render(bridge, rawDt);
 
   hudAccum += rawMs;
-  if (hudAccum >= 95) {
+  if (hudAccum >= 100) {
     hudAccum = 0;
-    hud.update();
+    hud.update(currentFps);
   }
 }
 
-hud.update();
-renderer.render(engine, 0, pointerScreenX, pointerScreenY, isMobileTouch);
-requestAnimationFrame(frame);
+hud.update(60);
+scene.render(bridge, 0);
+requestAnimationFrame(loop);

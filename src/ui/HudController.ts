@@ -1,671 +1,625 @@
-import { SoundFX } from '../audio/SoundFX';
+import { ConvoyAudio } from '../audio/ConvoyAudio';
 import { AuthService, UserProfile } from '../services/AuthService';
 import {
-  BUILD_CATALOG,
-  COMMANDER_PERKS,
-  CommanderPerk,
-  DifficultyMode,
-  GameState,
-  ScenarioConfig,
-  TURRET_BRANCH_INFO,
-} from '../state/GameState';
-import { TILE_SIZE } from '../topdown/MapData';
-import { TopDownEngine, isTurretKind } from '../topdown/TopDownEngine';
+  CARGO_SLOTS,
+  GS_DAY,
+  GS_DEFEAT,
+  GS_DILEMMA,
+  GS_NIGHT,
+  GS_PACKUP,
+  GS_ROADTRIP,
+  GS_VICTORY,
+  MAP_SPECS,
+  MARKET_SKUS,
+  ROADSIDE_DILEMMAS,
+  TURRET_SPECS,
+  VAN_UPGRADE_COSTS,
+} from '../sim/SpecData';
+import { WasmBridge } from '../sim/WasmBridge';
+import { CampaignScoreSummary, HighScoreBoard, createEmptyHighScoreBoard } from '../state/GameState';
+import { ConvoyScene } from '../visuals/ConvoyScene';
+
+declare global {
+  interface Window {
+    onCampaignComplete?: (summary: CampaignScoreSummary) => void;
+  }
+}
 
 export class HudController {
-  private state: GameState;
-  private engine: TopDownEngine;
-  private sfx: SoundFX;
+  private bridge: WasmBridge;
+  private scene: ConvoyScene;
+  private audio: ConvoyAudio;
   private auth: AuthService;
 
+  public paused = true;
+  public gameSpeed: 1 | 2 = 1;
+  private selectedHpId: number | null = null;
   private authMode: 'login' | 'register' = 'login';
-  private lastLogId = 0;
-  private lastFps = -1;
-  private perkRendered = false;
-  private bannerTimer: number | null = null;
-  private lastSectorShown = 1;
+  private highScores: HighScoreBoard = createEmptyHighScoreBoard();
+  private lastState = -1;
+  private endScoreEmitted = false;
+  private marketCollapsedDesktop = false;
 
-  constructor(state: GameState, engine: TopDownEngine, sfx: SoundFX, auth: AuthService) {
-    this.state = state;
-    this.engine = engine;
-    this.sfx = sfx;
+  constructor(
+    bridge: WasmBridge,
+    scene: ConvoyScene,
+    audio: ConvoyAudio,
+    auth: AuthService
+  ) {
+    this.bridge = bridge;
+    this.scene = scene;
+    this.audio = audio;
     this.auth = auth;
 
-    this.state.onHighScoreChanged = (diff, rec, board) => {
-      void this.auth.syncHighScores(diff, rec, board);
-    };
-
-    this.buildCatalogButtons();
+    this.buildStaticLists();
     this.bindEvents();
     this.bindAuthEvents();
-    this.sfx.setVolume(this.state.sfxVolume);
-    void this.initAuthUI();
+    void this.initAuth();
   }
 
   private el<T extends HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
   }
 
-  private buildCatalogButtons(): void {
-    const grid = this.el('build-grid');
-    grid.innerHTML = '';
-    for (const item of BUILD_CATALOG) {
+  private buildStaticLists(): void {
+    // Market SKU Buttons
+    const skuList = this.el('market-sku-list');
+    skuList.innerHTML = '';
+    for (const sku of MARKET_SKUS) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.id = `build-btn-${item.id}`;
-      btn.className = 'build-btn';
-      btn.title = `${item.label} [${item.hotkey}] — ${item.desc} (₿${item.cost.toFixed(3)})`;
+      btn.id = `sku-btn-${sku.id}`;
+      btn.className = 'sku-btn';
       btn.innerHTML = `
-        <span class="b-hk">${item.hotkey}</span>
-        <span class="b-dot" style="background:${item.color}"></span>
-        <span class="b-name">${item.shortLabel}</span>
-        <span class="b-cost">₿${item.cost.toFixed(3)}</span>
+        <div><span>${sku.name}</span><small class="sku-sub">${sku.payloadDesc}</small></div>
+        <strong id="sku-price-${sku.id}">${sku.basePrice} ₿</strong>
       `;
       btn.addEventListener('click', () => {
-        if (item.instantDrop) {
-          this.engine.requestBuild(0, 0, 'ammo_drop');
-          this.forceUpdate();
-          return;
-        }
-        if (this.state.selectedBuild === item.id) {
-          this.state.selectedBuild = null;
-        } else {
-          this.state.selectedBuild = item.id;
-          this.state.selectedStructureId = null;
-          this.el('build-hotbar').classList.remove('mobile-open');
-        }
-        this.forceUpdate();
+        if (this.bridge.cmdOrderDrone(sku.id) === 0) this.audio.playUiClick();
+        this.update(60);
       });
-      grid.appendChild(btn);
+      skuList.appendChild(btn);
+    }
+
+    // Van System Upgrades (0=Solar, 1=Battery, 2=Rig, 3=Cargo)
+    const upgNames = ['Solar Panels', 'Battery Bank', 'ASIC Miner Rig', 'Cargo Rack'];
+    const upgList = this.el('van-upgrade-list');
+    upgList.innerHTML = '';
+    upgNames.forEach((name, sysId) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = `van-upg-${sysId}`;
+      btn.className = 'upg-btn';
+      btn.innerHTML = `<span id="van-upg-lbl-${sysId}">${name} T1→T2</span><strong id="van-upg-cost-${sysId}">220 ₿</strong>`;
+      btn.addEventListener('click', () => {
+        if (this.bridge.cmdUpgradeVanSystem(sysId) === 0) this.audio.playUiClick();
+        this.update(60);
+      });
+      upgList.appendChild(btn);
+    });
+
+    // Map Quick-Jump Grid (1..10)
+    const mjGrid = this.el('map-jump-grid');
+    mjGrid.innerHTML = '';
+    for (const map of MAP_SPECS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mj-btn';
+      btn.dataset.mapIdx = String(map.index);
+      btn.textContent = `M${map.index + 1} • ${map.odometerKm}km`;
+      btn.addEventListener('click', () => {
+        this.bridge.cmdJumpToMap(map.index);
+        this.selectHardpoint(null);
+        this.endScoreEmitted = false;
+        this.setPaused(false);
+        this.update(60);
+      });
+      mjGrid.appendChild(btn);
     }
   }
 
   private bindEvents(): void {
-    // Quick Launch Wave
-    this.el('hud-quick-launch').addEventListener('click', () => {
-      if (this.state.phase === 'prep' && !this.state.isPaused) {
-        this.state.btcBalance += 0.008;
-        this.state.totalBtcMined += 0.008;
-        this.state.addScore(150);
-        this.engine.startWave();
-        this.forceUpdate();
+    this.el('btn-start-dusk').addEventListener('click', () => {
+      this.bridge.cmdStartNightEarly();
+      this.audio.playUiClick();
+    });
+    this.el('btn-speed').addEventListener('click', () => {
+      this.gameSpeed = this.gameSpeed === 1 ? 2 : 1;
+      this.el('btn-speed').textContent = `${this.gameSpeed}×`;
+      this.el('btn-speed').classList.toggle('active', this.gameSpeed === 2);
+    });
+    this.el('btn-zoom-in').addEventListener('click', () => {
+      this.scene.isOverview = false;
+      this.scene.camDist = Math.max(22, this.scene.camDist - 6);
+    });
+    this.el('btn-zoom-out').addEventListener('click', () => {
+      this.scene.isOverview = false;
+      this.scene.camDist = Math.min(72, this.scene.camDist + 6);
+    });
+    this.el('btn-map-view').addEventListener('click', () => {
+      this.scene.isOverview = !this.scene.isOverview;
+      this.el('btn-map-view').classList.toggle('active', this.scene.isOverview);
+    });
+
+    const toggleMarket = () => {
+      const drawer = this.el('market-drawer');
+      if (window.innerWidth <= 820) {
+        drawer.classList.toggle('open');
+      } else {
+        this.marketCollapsedDesktop = !this.marketCollapsedDesktop;
+        drawer.classList.toggle('hidden', this.marketCollapsedDesktop);
+      }
+    };
+    this.el('btn-toggle-market').addEventListener('click', toggleMarket);
+    this.el('btn-close-market').addEventListener('click', () => {
+      if (window.innerWidth <= 820) this.el('market-drawer').classList.remove('open');
+      else {
+        this.marketCollapsedDesktop = true;
+        this.el('market-drawer').classList.add('hidden');
       }
     });
 
-    // Cancel build
-    this.el('btn-cancel-build').addEventListener('click', () => {
-      this.state.selectedBuild = null;
-      this.forceUpdate();
+    // 3-Bus Power Controls
+    const pushBus = () => {
+      const mode = Number(document.querySelector<HTMLButtonElement>('.mode-btn.active')?.dataset.mode ?? 1);
+      const light = Number(this.el<HTMLInputElement>('light-slider').value) / 100;
+      const defPri = this.el<HTMLInputElement>('chk-def-priority').checked;
+      this.bridge.cmdSetPowerBus(mode, light, defPri);
+      this.el('light-val').textContent = `${Math.round(light * 100)}%`;
+    };
+    document.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        pushBus();
+      });
+    });
+    this.el('light-slider').addEventListener('input', pushBus);
+    this.el('chk-def-priority').addEventListener('change', pushBus);
+
+    // Recon Micro-Drone
+    this.el('btn-recon').addEventListener('click', () => {
+      if (this.bridge.cmdLaunchRecon() === 0) this.audio.playUiClick();
+      this.update(60);
     });
 
-    // ASIC Throttle
-    this.el<HTMLInputElement>('miner-throttle').addEventListener('input', (e) => {
-      this.state.minerThrottle = Number((e.target as HTMLInputElement).value) / 100;
-      this.forceUpdate();
-    });
+    // Family Active Abilities
+    this.el('btn-ab-dad').addEventListener('click', () => this.triggerAbility(0));
+    this.el('btn-ab-mom').addEventListener('click', () => this.triggerAbility(1));
+    this.el('btn-ab-kids').addEventListener('click', () => this.triggerAbility(2));
 
-    // Speed & Zoom Controls
-    this.el('btn-speed-toggle').addEventListener('click', () => this.toggleSpeed());
-    this.el('btn-zoom-out').addEventListener('click', () => this.adjustZoom(-0.14));
-    this.el('btn-zoom-in').addEventListener('click', () => this.adjustZoom(0.14));
-    this.el('btn-cam-overview').addEventListener('click', () => this.toggleOverview());
-
-    // Weapon Selection / Unlock
-    this.el('wep-rifle').addEventListener('click', () => {
-      this.engine.unlockOrSelectWeapon('rifle');
-      this.forceUpdate();
+    // Hardpoint Popup
+    this.el('btn-hp-close').addEventListener('click', () => this.selectHardpoint(null));
+    this.el('btn-hp-repair-cable').addEventListener('click', () => {
+      if (this.selectedHpId !== null) this.bridge.cmdRepairCable(this.selectedHpId);
+      this.refreshHardpointPopup();
     });
-    this.el('wep-shotgun').addEventListener('click', () => {
-      this.engine.unlockOrSelectWeapon('shotgun');
-      this.forceUpdate();
-    });
-    this.el('wep-plasma').addEventListener('click', () => {
-      this.engine.unlockOrSelectWeapon('plasma');
-      this.forceUpdate();
-    });
-
-    // Tactical Buttons
-    this.el('btn-dash').addEventListener('click', () => {
-      this.engine.triggerDash(0, 0);
-      this.forceUpdate();
-    });
-    this.el('btn-emp').addEventListener('click', () => {
-      this.engine.triggerEmp();
-      this.forceUpdate();
-    });
-    this.el('btn-orbital').addEventListener('click', () => {
-      this.engine.triggerOrbital();
-      this.forceUpdate();
-    });
-
-    // Mobile Build Drawer & Quick Place
-    this.el('mob-btn-build').addEventListener('click', () => {
-      this.el('build-hotbar').classList.toggle('mobile-open');
-    });
-    this.el('mob-btn-dash').addEventListener('click', () => this.engine.triggerDash(0, 0));
-    this.el('mob-btn-place').addEventListener('click', () => {
-      if (!this.state.selectedBuild) return;
-      const gx = this.engine.player.x + Math.cos(this.engine.player.aimAngle) * 76;
-      const gy = this.engine.player.y + Math.sin(this.engine.player.aimAngle) * 76;
-      const col = Math.floor(gx / TILE_SIZE);
-      const row = Math.floor(gy / TILE_SIZE);
-      if (this.engine.requestBuild(col, row, this.state.selectedBuild)) {
-        this.forceUpdate();
+    this.el('btn-hp-sell').addEventListener('click', () => {
+      if (this.selectedHpId !== null) {
+        this.bridge.cmdSellTurret(this.selectedHpId);
+        this.selectHardpoint(null);
       }
     });
 
-    // Structure Inspector Controls
-    this.el('btn-si-close').addEventListener('click', () => {
-      this.state.selectedStructureId = null;
-      this.forceUpdate();
+    // Pack-Up & Road-Trip
+    this.el('btn-confirm-migration').addEventListener('click', () => {
+      this.bridge.cmdConfirmMigration();
+      this.update(60);
     });
-    this.el('btn-si-repair').addEventListener('click', () => {
-      if (this.state.selectedStructureId !== null) {
-        this.engine.repairStructure(this.state.selectedStructureId);
-        this.forceUpdate();
-      }
-    });
-    this.el('btn-si-upgrade').addEventListener('click', () => {
-      if (this.state.selectedStructureId !== null) {
-        this.engine.upgradeStructure(this.state.selectedStructureId);
-        this.forceUpdate();
-      }
-    });
-    this.el('btn-si-branch-a').addEventListener('click', () => {
-      if (this.state.selectedStructureId !== null) {
-        this.engine.upgradeStructure(this.state.selectedStructureId, 'A');
-        this.forceUpdate();
-      }
-    });
-    this.el('btn-si-branch-b').addEventListener('click', () => {
-      if (this.state.selectedStructureId !== null) {
-        this.engine.upgradeStructure(this.state.selectedStructureId, 'B');
-        this.forceUpdate();
-      }
-    });
-    this.el('btn-si-sell').addEventListener('click', () => {
-      if (this.state.selectedStructureId !== null) {
-        this.engine.sellStructure(this.state.selectedStructureId);
-        this.forceUpdate();
-      }
+    this.el('btn-skip-rt').addEventListener('click', () => {
+      this.bridge.skipRoadTrip();
+      this.update(60);
     });
 
-    // Pause Menu Controls
-    this.el('btn-open-menu').addEventListener('click', () => this.togglePauseMenu());
-    this.el('btn-menu-resume').addEventListener('click', () => this.setPaused(false));
-    this.el('btn-menu-restart').addEventListener('click', () => this.restartGame());
-    this.el('btn-restart').addEventListener('click', () => this.restartGame());
-    this.el('btn-menu-logout').addEventListener('click', () => {
-      this.state.saveHighScores(true);
+    // Pause Menu
+    this.el('btn-open-menu').addEventListener('click', () => this.setPaused(!this.paused));
+    this.el('btn-pause-close').addEventListener('click', () => this.setPaused(false));
+    this.el('btn-resume').addEventListener('click', () => this.setPaused(false));
+    this.el('btn-retry-map').addEventListener('click', () => {
+      this.bridge.retryCurrentMap();
+      this.selectHardpoint(null);
+      this.endScoreEmitted = false;
+      this.setPaused(false);
+    });
+    this.el('btn-restart-camp').addEventListener('click', () => {
+      this.bridge.startCampaign();
+      this.selectHardpoint(null);
+      this.endScoreEmitted = false;
+      this.setPaused(false);
+    });
+    this.el('btn-pause-logout').addEventListener('click', () => {
       this.auth.logout();
-      this.el('pause-menu-modal').classList.add('hidden');
-      this.state.isPaused = true;
-      this.showAuthFormMode();
+      this.el('pause-modal').classList.add('hidden');
+      this.paused = true;
       this.el('auth-overlay').classList.remove('hidden');
     });
-
-    // Difficulty Switcher
-    const diffBtns = document.querySelectorAll<HTMLButtonElement>('.diff-btn');
-    diffBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const mode = (btn.dataset.diff as DifficultyMode) || 'normal';
-        this.state.difficulty = mode;
-        diffBtns.forEach((b) => b.classList.toggle('active', b.dataset.diff === mode));
-        this.renderPauseMenuContent();
-        this.forceUpdate();
-      });
-    });
-
-    // SFX Volume Slider
-    this.el<HTMLInputElement>('menu-sfx-volume').addEventListener('input', (e) => {
+    this.el<HTMLInputElement>('vol-slider').addEventListener('input', (e) => {
       const pct = Number((e.target as HTMLInputElement).value);
-      this.state.sfxVolume = pct / 100;
-      this.sfx.setVolume(this.state.sfxVolume);
-      this.el('menu-sfx-val').textContent = `${pct}%`;
+      this.audio.setVolume(pct / 100);
+      this.el('vol-val').textContent = `${pct}%`;
+    });
+    this.el('btn-bloom-toggle').addEventListener('click', () => {
+      const next = !this.scene.bloomEnabled;
+      this.scene.setBloomEnabled(next);
+      this.el('btn-bloom-toggle').textContent = next ? 'BLOOM: ON' : 'BLOOM: OFF';
+      this.el('btn-bloom-toggle').classList.toggle('active', next);
     });
 
-    // Sector Quick-Jump Buttons
-    document.querySelectorAll<HTMLButtonElement>('.sector-jump-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const sector = Number(btn.dataset.jumpSector) || 1;
-        this.engine.jumpToSector(sector);
-        this.lastSectorShown = sector;
-        this.setPaused(false);
-        this.showSectorBanner(this.state.getScenario());
-        this.forceUpdate();
-      });
+    // End Modal
+    this.el('btn-end-retry').addEventListener('click', () => {
+      this.el('end-modal').classList.add('hidden');
+      this.bridge.retryCurrentMap();
+      this.endScoreEmitted = false;
     });
-  }
-
-  public toggleSpeed(): void {
-    this.state.gameSpeed = this.state.gameSpeed === 1 ? 2 : 1;
-    this.el('speed-toggle-label').textContent = `${this.state.gameSpeed}×`;
-    this.el('btn-speed-toggle').classList.toggle('active', this.state.gameSpeed === 2);
-  }
-
-  public adjustZoom(delta: number): void {
-    this.state.isOverviewZoom = false;
-    this.state.zoomLevel = Math.max(0.45, Math.min(1.25, this.state.zoomLevel + delta));
-    this.el('btn-cam-overview').classList.remove('active');
-    this.el('btn-cam-overview').textContent = 'MAP';
-  }
-
-  public toggleOverview(): void {
-    this.state.isOverviewZoom = !this.state.isOverviewZoom;
-    const btn = this.el('btn-cam-overview');
-    btn.classList.toggle('active', this.state.isOverviewZoom);
-    btn.textContent = this.state.isOverviewZoom ? 'ZOOM' : 'MAP';
-  }
-
-  public togglePauseMenu(): void {
-    if (this.state.pendingPerkChoice || this.state.phase === 'gameover') return;
-    this.setPaused(!this.state.isPaused);
-  }
-
-  private setPaused(paused: boolean): void {
-    this.state.isPaused = paused;
-    this.state.saveHighScores(true);
-    const modal = this.el('pause-menu-modal');
-    if (paused) {
-      this.renderPauseMenuContent();
-      modal.classList.remove('hidden');
-      this.el('btn-open-menu').textContent = '▶ RESUME';
-    } else {
-      modal.classList.add('hidden');
-      this.el('btn-open-menu').textContent = '⏸ MENU';
-    }
-    this.forceUpdate();
-  }
-
-  private restartGame(): void {
-    this.state.saveHighScores(true);
-    this.engine.resetRun();
-    this.lastSectorShown = 1;
-    this.perkRendered = false;
-    this.el('modal-overlay').classList.add('hidden');
-    this.el('pause-menu-modal').classList.add('hidden');
-    this.el('perk-modal').classList.add('hidden');
-    this.state.isPaused = false;
-    this.el('btn-open-menu').textContent = '⏸ MENU';
-    this.forceUpdate();
-  }
-
-  public showSectorBanner(scen: ScenarioConfig): void {
-    const banner = this.el('sector-banner');
-    this.el('sector-banner-badge').textContent = scen.badge;
-    this.el('sector-banner-title').textContent = scen.title;
-    this.el('sector-banner-sub').textContent = scen.subtitle;
-    banner.classList.remove('hidden');
-    if (this.bannerTimer !== null) window.clearTimeout(this.bannerTimer);
-    this.bannerTimer = window.setTimeout(() => {
-      banner.classList.add('hidden');
-      this.bannerTimer = null;
-    }, 3800);
-  }
-
-  // --- AUTH & LEADERBOARD ---
-  private bindAuthEvents(): void {
-    const tabLogin = this.el('tab-login');
-    const tabRegister = this.el('tab-register');
-    const submitBtn = this.el('btn-auth-submit');
-
-    const switchMode = (mode: 'login' | 'register') => {
-      this.authMode = mode;
-      tabLogin.classList.toggle('active', mode === 'login');
-      tabRegister.classList.toggle('active', mode === 'register');
-      submitBtn.textContent = mode === 'login' ? 'SIGN IN & PLAY' : 'CREATE ACCOUNT & PLAY';
-      this.el('auth-error').classList.add('hidden');
-    };
-    tabLogin.addEventListener('click', () => switchMode('login'));
-    tabRegister.addEventListener('click', () => switchMode('register'));
-
-    this.el<HTMLFormElement>('auth-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const username = this.el<HTMLInputElement>('auth-username').value;
-      const password = this.el<HTMLInputElement>('auth-password').value;
-      const errEl = this.el('auth-error');
-      errEl.classList.add('hidden');
-      submitBtn.setAttribute('disabled', 'true');
-      const res =
-        this.authMode === 'login'
-          ? await this.auth.login(username, password)
-          : await this.auth.register(username, password);
-      submitBtn.removeAttribute('disabled');
-      if (!res.ok || !res.user) {
-        errEl.textContent = res.error || 'Authentication failed';
-        errEl.classList.remove('hidden');
-        return;
-      }
-      this.enterGameWithUser(res.user);
-    });
-
-    this.el('btn-play-guest').addEventListener('click', () => {
-      this.enterGameWithUser(this.auth.loginAsGuest());
-    });
-    this.el('btn-auth-play-now').addEventListener('click', () => {
-      if (this.auth.currentUser) this.enterGameWithUser(this.auth.currentUser);
-    });
-    this.el('btn-auth-switch').addEventListener('click', () => {
-      this.auth.logout();
-      this.showAuthFormMode();
+    this.el('btn-end-restart').addEventListener('click', () => {
+      this.el('end-modal').classList.add('hidden');
+      this.bridge.startCampaign();
+      this.endScoreEmitted = false;
     });
   }
 
-  private async initAuthUI(): Promise<void> {
-    const existing = await this.auth.init();
-    this.el('auth-storage-note').textContent = this.auth.backendAvailable
-      ? 'Connected to zomvibe.com cloud leaderboard.'
-      : 'Local offline mode active.';
-    if (existing && !existing.isGuest) {
-      this.el('auth-welcome-name').textContent = `Welcome back, ${existing.username}!`;
-      const norm = existing.highScores.normal;
-      this.el('auth-welcome-stats').textContent = `Best: ${norm.bestScore.toLocaleString()} pts (Lv.${norm.bestLevel})`;
-      this.el('auth-form-container').classList.add('hidden');
-      this.el('auth-welcome-back').classList.remove('hidden');
-    } else {
-      this.showAuthFormMode();
-    }
+  public triggerAbility(id: number): void {
+    const map = MAP_SPECS[this.bridge.hudSnapshot[14] | 0] || MAP_SPECS[0];
+    if (id === 0) this.bridge.cmdTriggerAbility(0, map.vanX, map.vanZ, 0, 0);
+    else if (id === 1) this.bridge.cmdTriggerAbility(1, map.vanX - 18, -6, map.vanX - 2, 6);
+    else this.bridge.cmdTriggerAbility(2, map.vanX - 10, 0, 0, 0);
+    this.audio.playUiClick();
   }
 
-  private showAuthFormMode(): void {
-    this.el('auth-welcome-back').classList.add('hidden');
-    this.el('auth-form-container').classList.remove('hidden');
+  public setPaused(p: boolean): void {
+    this.paused = p;
+    this.el('pause-modal').classList.toggle('hidden', !p);
+    if (p) this.renderPauseMenu();
   }
 
-  private enterGameWithUser(user: UserProfile): void {
-    this.sfx.unlock();
-    this.state.loadUserProfile(user.username, user.isGuest, user.highScores);
-    this.el('auth-overlay').classList.add('hidden');
-    this.state.isPaused = false;
-    this.showSectorBanner(this.state.getScenario());
-    this.forceUpdate();
-  }
-
-  private renderPauseMenuContent(): void {
-    const s = this.state;
-    const currLvl = s.getCurrentLevel();
-    const rInLvl = s.getRoundInLevel();
-    this.el('menu-level-subtitle').textContent = s.getLevelTitle();
-    this.el('menu-curr-level').textContent = `Lv.${currLvl}`;
-    this.el('menu-curr-round').textContent = `R${rInLvl}/3`;
-    this.el('menu-curr-score').textContent = Math.floor(s.score).toLocaleString();
-    this.el('menu-curr-kills').textContent = String(s.zombiesKilled);
-    this.el('menu-account-badge').textContent = s.isGuest ? 'Guest' : s.currentUsername;
-
-    const activeSec = s.getScenario().sectorNumber;
-    document.querySelectorAll<HTMLButtonElement>('.sector-jump-btn').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.jumpSector) === activeSec);
+  private renderPauseMenu(): void {
+    const mIdx = this.bridge.hudSnapshot[14] | 0;
+    this.el('pause-sub').textContent = `Map ${mIdx + 1}/10 • ${MAP_SPECS[mIdx].name}`;
+    this.el('lb-user-lbl').textContent = this.auth.currentUser?.username || 'Guest';
+    document.querySelectorAll<HTMLButtonElement>('.mj-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.mapIdx) === mIdx);
     });
-
-    const modes: { key: DifficultyMode; label: string }[] = [
-      { key: 'normal', label: 'NORMAL' },
-      { key: 'hard', label: 'HARD' },
-      { key: 'ultrahard', label: 'ULTRA HARD' },
-    ];
-    this.el('menu-highscore-tbody').innerHTML = modes
-      .map((m) => {
-        const rec = s.highScores[m.key];
-        return `<tr><td>${m.label}</td><td style="color:#fbbf24;font-weight:800;">${rec.bestScore.toLocaleString()}</td><td>Lv.${rec.bestLevel}</td><td>R${rec.bestRound}</td><td>${rec.bestKills}</td></tr>`;
-      })
-      .join('');
-
-    void this.auth.getLeaderboard(s.difficulty).then((entries) => {
-      this.el('menu-leaderboard-tbody').innerHTML =
+    void this.auth.getLeaderboard('normal').then((entries) => {
+      this.el('lb-tbody').innerHTML =
         entries.length === 0
-          ? '<tr><td colspan="5" style="color:#94a3b8;">No signed-in scores yet.</td></tr>'
+          ? '<tr><td colspan="5" style="color:#94a3b8">No scores yet.</td></tr>'
           : entries
               .map(
                 (e, i) =>
-                  `<tr><td>#${i + 1}</td><td>${e.username}</td><td style="color:#fbbf24;">${e.bestScore.toLocaleString()}</td><td>Lv.${e.bestLevel} R${e.bestRound}</td><td>${e.bestKills}</td></tr>`
+                  `<tr><td>#${i + 1}</td><td>${e.username}</td><td style="color:#fbbf24">${e.bestScore}</td><td>M${e.bestLevel}</td><td>${e.bestKills}</td></tr>`
               )
               .join('');
     });
   }
 
-  private renderPerkModal(): void {
-    const grid = this.el('perk-cards-grid');
-    const pool = [...COMMANDER_PERKS].sort(() => Math.random() - 0.5).slice(0, 3);
-    grid.innerHTML = '';
-    for (const perk of pool) {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'perk-card';
-      card.innerHTML = `
-        <div class="perk-card-icon">${perk.icon}</div>
-        <div class="perk-card-title">${perk.title}</div>
-        <div class="perk-card-desc">${perk.desc}</div>
-      `;
-      card.addEventListener('click', () => {
-        this.state.applyPerk(perk.id);
-        this.state.isPaused = false;
-        this.el('perk-modal').classList.add('hidden');
-        this.perkRendered = false;
-        this.forceUpdate();
-      });
-      grid.appendChild(card);
+  public selectHardpoint(hpId: number | null): void {
+    this.selectedHpId = hpId;
+    if (hpId === null) {
+      this.el('hp-popup').classList.add('hidden');
+      this.scene.setSelectedHardpoint(null);
+      return;
     }
-    this.state.isPaused = true;
-    this.el('perk-modal').classList.remove('hidden');
-    this.perkRendered = true;
+    this.refreshHardpointPopup();
   }
 
-  private pushToast(text: string, cat: string): void {
-    const feed = this.el('toast-feed');
-    const div = document.createElement('div');
-    div.className = `toast-pill ${cat}`;
-    div.textContent = text;
-    feed.appendChild(div);
-    while (feed.children.length > 3) feed.firstElementChild?.remove();
-    window.setTimeout(() => div.classList.add('fading'), 3400);
-    window.setTimeout(() => div.remove(), 3800);
-  }
+  private refreshHardpointPopup(): void {
+    const hpId = this.selectedHpId;
+    if (hpId === null) return;
+    const map = MAP_SPECS[this.bridge.hudSnapshot[14] | 0];
+    const hpDef = map.hardpoints.find((h) => h.id === hpId);
+    if (!hpDef) return;
+    const turret = this.bridge.world.getTurretRecord(hpId);
 
-  private syncStructureInspector(): void {
-    const panel = this.el('structure-inspector');
-    const id = this.state.selectedStructureId;
-    const st = id !== null && !this.state.isPaused ? this.engine.structures.find((x) => x.id === id) : null;
-    if (!st) {
-      panel.classList.add('hidden');
+    this.el('hp-popup').classList.remove('hidden');
+    const tierName = hpDef.tier === 0 ? 'CHASSIS' : hpDef.tier === 1 ? 'INNER RING' : 'OUTER CHOKE';
+    this.el('hp-title').textContent = `${tierName} #${hpId + 1}`;
+
+    const buildGrid = this.el('hp-build-grid');
+    const manageBox = this.el('hp-manage-box');
+
+    if (!turret) {
+      this.scene.setSelectedHardpoint(hpId, 0);
+      this.el('hp-subtitle').textContent = 'Build a Kinetic or Energy Turret';
+      buildGrid.classList.remove('hidden');
+      manageBox.classList.add('hidden');
+      buildGrid.innerHTML = '';
+      for (const spec of TURRET_SPECS) {
+        const discount = spec.category === 'kinetic' ? (this.bridge.world.kinTokens > 0 ? 75 : 0) : (this.bridge.world.engTokens > 0 ? 85 : 0);
+        const effCost = Math.max(0, spec.buildCost - discount);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `hp-t-btn ${spec.category}`;
+        btn.disabled = this.bridge.world.btc < effCost;
+        btn.innerHTML = `<strong>${spec.shortName}</strong><span>${effCost} ₿</span><small>${spec.category === 'energy' ? `${spec.buPerShot} BU` : `${spec.ammoPerShot} Ammo`}</small>`;
+        btn.addEventListener('click', () => {
+          if (this.bridge.cmdPlaceTurret(hpId, spec.id) === 0) {
+            this.audio.playUiClick();
+            this.refreshHardpointPopup();
+          }
+        });
+        buildGrid.appendChild(btn);
+      }
       return;
     }
 
-    panel.classList.remove('hidden');
-    const item = this.state.getBuildItem(st.kind);
-    this.el('si-title').textContent = item.label.toUpperCase();
-    this.el('si-tier-badge').textContent =
-      st.tier >= 3 && st.branch !== 'none' ? `MK 3 (${st.branch})` : `MK ${st.tier}`;
-    this.el('si-hp-text').textContent = `${Math.ceil(st.hp)} / ${st.maxHp} HP`;
+    const spec = TURRET_SPECS[turret.kind];
+    this.scene.setSelectedHardpoint(hpId, turret.range);
+    this.el('hp-subtitle').textContent = `${spec.name} • Tier ${turret.tier}${turret.branch === 1 ? 'A' : turret.branch === 2 ? 'B' : ''}`;
+    buildGrid.classList.add('hidden');
+    manageBox.classList.remove('hidden');
+    this.el('hp-stat-line').textContent = `HP ${Math.ceil(turret.hp)}/${turret.maxHp} • Range ${turret.range.toFixed(1)}m • ${turret.cableSevered ? '⚠️ CABLE SEVERED' : 'ONLINE'}`;
 
-    const repairBtn = this.el<HTMLButtonElement>('btn-si-repair');
-    repairBtn.disabled = st.hp >= st.maxHp || this.state.btcBalance < 0.002;
+    const upgBox = this.el('hp-upgrade-actions');
+    upgBox.innerHTML = '';
+    if (turret.tier === 1) {
+      const c = Math.round(spec.buildCost * 0.85);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'action-btn';
+      b.disabled = this.bridge.world.btc < c;
+      b.textContent = `UPGRADE TO T2 (${c} ₿)`;
+      b.style.gridColumn = '1 / -1';
+      b.addEventListener('click', () => { this.bridge.cmdUpgradeTurret(hpId, 0); this.refreshHardpointPopup(); });
+      upgBox.appendChild(b);
+    } else if (turret.tier === 2) {
+      const c = Math.round(spec.buildCost * 1.45 * (this.bridge.world.mapIdx === 8 && this.bridge.world.map9Tier3Discount ? 0.8 : 1.0));
+      const a = document.createElement('button');
+      a.type = 'button'; a.className = 'action-btn'; a.disabled = this.bridge.world.btc < c;
+      a.innerHTML = `A: ${spec.evoAName}<br><small>${c} ₿</small>`;
+      a.addEventListener('click', () => { this.bridge.cmdUpgradeTurret(hpId, 1); this.refreshHardpointPopup(); });
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'action-btn'; b.disabled = this.bridge.world.btc < c;
+      b.innerHTML = `B: ${spec.evoBName}<br><small>${c} ₿</small>`;
+      b.addEventListener('click', () => { this.bridge.cmdUpgradeTurret(hpId, 2); this.refreshHardpointPopup(); });
+      upgBox.append(a, b);
+    }
 
-    const upBtn = this.el<HTMLButtonElement>('btn-si-upgrade');
-    const branchesEl = this.el('si-branches');
-    const descEl = this.el('si-desc');
+    this.el('btn-hp-repair-cable').classList.toggle('hidden', !turret.cableSevered);
+    this.el('btn-hp-sell').textContent = `SALVAGE (+${Math.floor(turret.totalInvested * 0.65)} ₿)`;
+  }
 
-    if (isTurretKind(st.kind)) {
-      const info = TURRET_BRANCH_INFO[st.kind];
-      if (st.tier === 1) {
-        descEl.textContent = 'Upgrade to Mk 2 to unlock specialization';
-        upBtn.classList.remove('hidden');
-        upBtn.disabled = this.state.btcBalance < 0.032;
-        this.el('si-upgrade-cost').textContent = '₿0.0320';
-        branchesEl.classList.add('hidden');
-      } else if (st.tier === 2) {
-        descEl.textContent = 'Choose Mk 3 Evolution (₿0.0550):';
-        upBtn.classList.add('hidden');
-        branchesEl.classList.remove('hidden');
-        this.el<HTMLButtonElement>('btn-si-branch-a').disabled = this.state.btcBalance < 0.055;
-        this.el<HTMLButtonElement>('btn-si-branch-b').disabled = this.state.btcBalance < 0.055;
-        this.el('si-br-a-name').textContent = info.A.name;
-        this.el('si-br-a-desc').textContent = info.A.desc;
-        this.el('si-br-b-name').textContent = info.B.name;
-        this.el('si-br-b-desc').textContent = info.B.desc;
-      } else {
-        const chosen = st.branch === 'B' ? info.B : info.A;
-        descEl.textContent = `MAXED: ${chosen.name} — ${chosen.desc}`;
-        upBtn.classList.add('hidden');
-        branchesEl.classList.add('hidden');
+  private renderPackUpModal(): void {
+    const list = this.el('packup-list');
+    const maxSlots = CARGO_SLOTS[this.bridge.world.cargoTier - 1];
+    const ground = [];
+    for (const hp of MAP_SPECS[this.bridge.world.mapIdx].hardpoints) {
+      if (hp.tier === 0) continue;
+      const t = this.bridge.world.getTurretRecord(hp.id);
+      if (t) ground.push(t);
+    }
+    const packedCount = ground.filter((t) => t.packed).length;
+    this.el('packup-sub').textContent = `Cargo Rack: ${packedCount}/${maxSlots} slots packed. Unpacked turrets auto-salvage for 65% ₿.`;
+    list.innerHTML = '';
+    for (const t of ground) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `pack-item ${t.packed ? 'packed' : ''}`;
+      btn.innerHTML = `<span>${TURRET_SPECS[t.kind].name} T${t.tier}</span><strong>${t.packed ? 'PACKED' : `SALVAGE +${Math.floor(t.totalInvested * 0.65)}₿`}</strong>`;
+      btn.addEventListener('click', () => {
+        this.bridge.cmdTogglePackTurret(t.hpId);
+        this.renderPackUpModal();
+      });
+      list.appendChild(btn);
+    }
+  }
+
+  private renderDilemmaModal(): void {
+    const card = ROADSIDE_DILEMMAS[this.bridge.world.pendingDilemmaIdx];
+    this.el('dilemma-title').textContent = card.landmark;
+    const grid = this.el('dilemma-choices');
+    grid.innerHTML = '';
+    card.options.forEach((opt, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dilemma-btn';
+      b.innerHTML = `<strong>${String.fromCharCode(65 + i)}: ${opt.label}</strong><span>${opt.desc}</span>`;
+      b.addEventListener('click', () => {
+        this.bridge.cmdPickRoadsideDilemma(i);
+        this.audio.playUiClick();
+        this.update(60);
+      });
+      grid.appendChild(b);
+    });
+  }
+
+  // --- AUTH ---
+  private bindAuthEvents(): void {
+    const tIn = this.el('tab-login');
+    const tUp = this.el('tab-register');
+    const sub = this.el('btn-auth-submit');
+    const setMode = (m: 'login' | 'register') => {
+      this.authMode = m;
+      tIn.classList.toggle('active', m === 'login');
+      tUp.classList.toggle('active', m === 'register');
+      sub.textContent = m === 'login' ? 'SIGN IN & LAUNCH' : 'CREATE & LAUNCH';
+    };
+    tIn.addEventListener('click', () => setMode('login'));
+    tUp.addEventListener('click', () => setMode('register'));
+
+    this.el<HTMLFormElement>('auth-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const u = this.el<HTMLInputElement>('auth-username').value;
+      const p = this.el<HTMLInputElement>('auth-password').value;
+      const res = this.authMode === 'login' ? await this.auth.login(u, p) : await this.auth.register(u, p);
+      if (!res.ok || !res.user) {
+        this.el('auth-error').textContent = res.error || 'Failed';
+        this.el('auth-error').classList.remove('hidden');
+        return;
       }
-    } else {
-      descEl.textContent = item.desc;
-      upBtn.classList.add('hidden');
-      branchesEl.classList.add('hidden');
-    }
-
-    this.el('si-sell-amt').textContent = `+₿${(st.totalSpent * 0.7).toFixed(4)}`;
+      this.enterWithUser(res.user);
+    });
+    this.el('btn-play-guest').addEventListener('click', () => this.enterWithUser(this.auth.loginAsGuest()));
+    this.el('btn-auth-play-now').addEventListener('click', () => {
+      if (this.auth.currentUser) this.enterWithUser(this.auth.currentUser);
+    });
+    this.el('btn-auth-switch').addEventListener('click', () => {
+      this.auth.logout();
+      this.el('auth-welcome-back').classList.add('hidden');
+      this.el('auth-form-container').classList.remove('hidden');
+    });
   }
 
-  public forceUpdate(): void {
-    this.update();
+  private async initAuth(): Promise<void> {
+    const u = await this.auth.init();
+    this.el('auth-note').textContent = this.auth.backendAvailable ? 'Connected to zomvibe.com cloud.' : 'Offline local leaderboard active.';
+    if (u && !u.isGuest) {
+      this.el('auth-welcome-name').textContent = `Welcome back, ${u.username}!`;
+      this.el('auth-welcome-stats').textContent = `Best: ${u.highScores.normal.bestScore} pts (Map ${u.highScores.normal.bestLevel})`;
+      this.el('auth-form-container').classList.add('hidden');
+      this.el('auth-welcome-back').classList.remove('hidden');
+    }
   }
 
-  public update(): void {
-    const s = this.state;
-    const currLvl = s.getCurrentLevel();
-    const rInLvl = s.getRoundInLevel();
-    const scen = s.getScenario();
+  private enterWithUser(user: UserProfile): void {
+    this.audio.unlock();
+    this.highScores = user.highScores;
+    this.el('auth-overlay').classList.add('hidden');
+    this.paused = false;
+    this.bridge.startCampaign();
+    this.update(60);
+  }
 
-    if (scen.sectorNumber !== this.lastSectorShown && !s.isPaused) {
-      this.lastSectorShown = scen.sectorNumber;
-      this.showSectorBanner(scen);
+  public update(fps: number): void {
+    const h = this.bridge.hudSnapshot;
+    const gState = h[0] | 0;
+    const mapIdx = h[14] | 0;
+    const map = MAP_SPECS[mapIdx] || MAP_SPECS[0];
+    this.audio.setPhaseMood(gState, h[20] | 0);
+
+    // Top HUD
+    this.el('hud-map-badge').textContent = `M${mapIdx + 1} • ${Math.round(h[24])} km`;
+    const phaseChip = this.el('hud-phase-chip');
+    phaseChip.classList.toggle('night', gState === GS_NIGHT);
+    this.el('hud-phase-lbl').textContent = gState === GS_DAY ? `☀️ ${Math.ceil(45 - h[1] * 45)}s` : gState === GS_NIGHT ? `🌙 ${h[18] | 0} LEFT` : 'CONVOY';
+    this.el('hud-wave-lbl').textContent = `W${h[16] | 0}/${h[17] | 0}`;
+    this.el('btn-start-dusk').classList.toggle('hidden', gState !== GS_DAY);
+
+    const vanHp = Math.ceil(h[9]);
+    const vanMax = Math.ceil(h[10]);
+    this.el('hud-van-hp').textContent = `${vanHp}/${vanMax}`;
+    this.el('hud-van-bar').style.width = `${Math.max(0, (vanHp / Math.max(1, vanMax)) * 100)}%`;
+
+    const netKw = h[4] - h[5];
+    const kwEl = this.el('hud-kw-net');
+    kwEl.textContent = `${netKw >= 0 ? '+' : ''}${netKw.toFixed(1)} kW`;
+    kwEl.className = netKw >= 0 ? 'kw-pos' : 'kw-neg';
+    this.el('hud-batt-kwh').textContent = (h[2] / 10).toFixed(1);
+    this.el('hud-batt-bar').style.width = `${Math.max(0, Math.min(100, (h[2] / Math.max(1, h[3])) * 100))}%`;
+
+    this.el('hud-btc').textContent = `${Math.floor(h[6])} ₿`;
+    this.el('hud-btc-rate').textContent = `+${h[7].toFixed(1)}/s`;
+    this.el('hud-ammo').textContent = String(Math.floor(h[8]));
+    this.el('hud-fps').textContent = `${fps} FPS`;
+
+    // Boss & Alerts
+    const bossRatio = h[19];
+    this.el('hud-boss-bar').classList.toggle('hidden', bossRatio < 0);
+    if (bossRatio >= 0) {
+      this.el('boss-hp-fill').style.width = `${Math.max(0, bossRatio * 100)}%`;
+      this.el('boss-hp-pct').textContent = `${Math.round(bossRatio * 100)}%`;
+      this.el('boss-phase-tag').textContent = `PHASE ${h[20] | 0}`;
     }
 
-    const waveBadge = this.el('hud-wave-badge');
-    waveBadge.textContent = `LV.${currLvl} • R${rInLvl}/3`;
-    waveBadge.classList.toggle('combat', s.phase === 'combat');
-    this.el('hud-score').textContent = Math.floor(s.score).toLocaleString();
-    this.el('hud-core-hp').textContent = `${Math.ceil(s.coreHp)}/${s.coreMaxHp}`;
-    this.el('hud-core-bar').style.width = `${Math.max(0, (s.coreHp / s.coreMaxHp) * 100)}%`;
-
-    this.el('hud-time-icon').textContent = s.phase === 'prep' ? '☀️' : '🌙';
-    this.el('hud-time-label').textContent =
-      s.phase === 'prep' ? `DAY` : `NIGHT • ${s.zombiesRemaining}`;
-
-    const netEl = this.el('hud-net-kw');
-    netEl.textContent = `${s.netKw >= 0 ? '+' : ''}${s.netKw.toFixed(1)} kW`;
-    netEl.className = `kw-val ${s.netKw >= 0 ? 'positive' : 'negative'}`;
-    this.el('hud-battery-kwh').textContent = s.batteryKwh.toFixed(1);
-    this.el('hud-battery-bar').style.width = `${Math.max(0, (s.batteryKwh / s.batteryMaxKwh) * 100)}%`;
-
-    this.el('hud-btc-balance').textContent = s.btcBalance.toFixed(4);
-    this.el('hud-hashrate').textContent = `${s.effectiveHashrateTHs} TH/s`;
-    this.el('hud-ammo-count').textContent = String(s.ammo);
-
-    if (s.fps !== this.lastFps) {
-      this.lastFps = s.fps;
-      this.el('hud-fps').textContent = `${s.fps} FPS`;
-    }
-
-    // Center Banners
-    const ql = this.el('hud-quick-launch');
-    if (s.phase === 'prep' && !s.isPaused) {
-      const nextCount = s.getWaveZombieCount(s.round);
-      ql.textContent = `☀️ NIGHT IN ${Math.ceil(s.prepTimer)}s • ${nextCount} ZOMBIES — 🚨 LAUNCH (+₿0.0080)`;
-      ql.classList.remove('hidden');
-    } else {
-      ql.classList.add('hidden');
-    }
-
-    const bossBar = this.el('hud-boss-bar');
-    if (s.activeBoss) {
-      bossBar.classList.remove('hidden');
-      this.el('boss-name').textContent = `👑 ${s.activeBoss.name}`;
-      const ph = this.el('boss-phase-badge');
-      ph.textContent = s.activeBoss.phase >= 2 ? 'PHASE 2 • ENRAGED' : 'PHASE 1';
-      ph.classList.toggle('enraged', s.activeBoss.phase >= 2);
-      this.el('boss-hp-fill').style.width = `${Math.max(0, (s.activeBoss.hp / s.activeBoss.maxHp) * 100)}%`;
-      this.el('boss-hp-text').textContent = `${Math.ceil(s.activeBoss.hp)} / ${Math.ceil(s.activeBoss.maxHp)}`;
-    } else {
-      bossBar.classList.add('hidden');
-    }
-
-    const ev = this.el('hud-event-pill');
-    if (s.activeEvent !== 'none') {
-      ev.textContent = s.getWaveEventLabel();
-      ev.classList.remove('hidden');
-    } else {
-      ev.classList.add('hidden');
-    }
-
-    const combo = this.el('hud-combo-badge');
-    if (s.comboCount >= 4) {
-      combo.textContent = `🔥 ${s.comboCount}x STREAK`;
-      combo.classList.remove('hidden');
-    } else {
-      combo.classList.add('hidden');
-    }
-
-    const alertEl = this.el('alert-banner');
-    if (s.isBlackout) {
-      alertEl.textContent = '🚨 GRID BLACKOUT (0 kWh) — TURRET SPOTLIGHTS & ASICS OFFLINE!';
+    const alertEl = this.el('hud-alert');
+    if (h[13] > 0) {
+      alertEl.textContent = `⚡ BREAKER TRIPPED! Miners offline ${h[13].toFixed(1)}s`;
       alertEl.classList.remove('hidden');
-    } else if (s.ammo <= 0) {
-      alertEl.textContent = '🚨 OUT OF AMMO — PRESS [0] FOR DRONE AMMO DROP OR USE PLASMA!';
+    } else if (h[12] > 0.5) {
+      alertEl.textContent = '⚠️ BROWNOUT (<15% kWh) — Energy fire -40% & dim lights!';
+      alertEl.classList.remove('hidden');
+    } else if (h[11] > 60) {
+      alertEl.textContent = `🔥 HIGH ASIC HEAT (${Math.round(h[11])}°) — Sprinters enraged!`;
       alertEl.classList.remove('hidden');
     } else {
       alertEl.classList.add('hidden');
     }
 
-    // Commander Panel
-    this.el('hud-player-hp').textContent = s.playerRespawnTimer > 0 ? `${Math.ceil(s.playerRespawnTimer)}s` : String(Math.ceil(s.playerHp));
-    this.el('hud-player-hp-bar').style.width = `${Math.max(0, (s.playerHp / s.playerMaxHp) * 100)}%`;
-    this.el('hud-player-shd').textContent = String(Math.ceil(s.playerShield));
-    this.el('hud-player-shd-bar').style.width = `${Math.max(0, (s.playerShield / s.playerMaxShield) * 100)}%`;
-
-    this.el('wep-rifle').classList.toggle('active', s.activeWeapon === 'rifle');
-    this.el('wep-shotgun').classList.toggle('active', s.activeWeapon === 'shotgun');
-    this.el('wep-plasma').classList.toggle('active', s.activeWeapon === 'plasma');
-    this.el('wep-shotgun-sub').textContent = s.unlockedWeapons.has('shotgun') ? 'OWNED' : '₿0.045';
-    this.el('wep-plasma-sub').textContent = s.unlockedWeapons.has('plasma') ? 'kWh' : '₿0.075';
-
-    const dashBtn = this.el<HTMLButtonElement>('btn-dash');
-    dashBtn.disabled = s.dashCooldown > 0.05 || s.isPaused;
-    this.el('cd-dash').textContent = s.dashCooldown > 0.05 ? `${s.dashCooldown.toFixed(1)}s` : 'SPACE';
-
-    const empBtn = this.el<HTMLButtonElement>('btn-emp');
-    empBtn.disabled = s.empCooldown > 0.05 || s.batteryKwh < 6 || s.isBlackout || s.isPaused;
-    this.el('cd-emp').textContent = s.empCooldown > 0.05 ? `${Math.ceil(s.empCooldown)}s` : '6kWh';
-
-    const orbBtn = this.el<HTMLButtonElement>('btn-orbital');
-    orbBtn.disabled = s.orbitalCooldown > 0.05 || s.btcBalance < 0.028 || s.batteryKwh < 10 || s.isBlackout || s.isPaused;
-    this.el('cd-orbital').textContent = s.orbitalCooldown > 0.05 ? `${Math.ceil(s.orbitalCooldown)}s` : '₿.028';
-
-    // Build Hotbar Affordability & Active Selection
-    for (const item of BUILD_CATALOG) {
-      const btn = this.el<HTMLButtonElement>(`build-btn-${item.id}`);
-      btn.disabled = s.btcBalance < item.cost || s.isPaused;
-      btn.classList.toggle('selected', s.selectedBuild === item.id);
+    const intelEl = this.el('hud-intel-pill');
+    if (h[25] > 0.5 && gState === GS_DAY) {
+      intelEl.textContent = `📡 INTEL: ${map.weatherLabel} • ${map.modifierText}`;
+      intelEl.classList.remove('hidden');
+    } else {
+      intelEl.classList.add('hidden');
     }
-    this.el('btn-cancel-build').classList.toggle('hidden', s.selectedBuild === null);
-    this.el('mob-btn-place').classList.toggle('hidden', s.selectedBuild === null || s.selectedBuild === 'ammo_drop');
 
-    this.syncStructureInspector();
+    // Power & Family Panel
+    this.el('hud-heat-fill').style.width = `${h[11]}%`;
+    this.el('hud-heat-val').textContent = `${Math.round(h[11])}°`;
+    document.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.mode) === (h[26] | 0));
+    });
 
-    // Logs -> Toasts
-    for (const l of s.logs) {
-      if (l.id > this.lastLogId) {
-        this.pushToast(l.text, l.category);
-        this.lastLogId = l.id;
+    this.el('cd-dad').textContent = h[21] > 0 ? `${Math.ceil(h[21])}s` : 'REPAIR';
+    this.el<HTMLButtonElement>('btn-ab-dad').disabled = h[21] > 0;
+    this.el('cd-mom').textContent = h[22] > 0 ? `${Math.ceil(h[22])}s` : 'STRAFE';
+    this.el<HTMLButtonElement>('btn-ab-mom').disabled = h[22] > 0;
+    this.el('cd-kids').textContent = h[23] > 0 ? `${Math.ceil(h[23])}s` : 'DECOY';
+    this.el<HTMLButtonElement>('btn-ab-kids').disabled = h[23] > 0;
+
+    // Market Drawer Prices & Van Upgrades
+    this.el('hud-drone-eta').textContent = `ETA: ${h[38] | 0}s • ${gState === GS_NIGHT ? '2× NIGHT RATE' : 'DAY RATE'}`;
+    for (let k = 0; k < 5; k++) {
+      const price = Math.round(h[28 + k]);
+      this.el(`sku-price-${k}`).textContent = `${price} ₿`;
+      this.el<HTMLButtonElement>(`sku-btn-${k}`).disabled = h[6] < price;
+    }
+    this.el<HTMLButtonElement>('btn-recon').disabled = gState !== GS_DAY || h[25] > 0.5 || h[2] < 60;
+
+    const upgNames = ['Solar Panels', 'Battery Bank', 'ASIC Miner Rig', 'Cargo Rack'];
+    for (let sys = 0; sys < 4; sys++) {
+      const tier = h[39 + sys] | 0;
+      const btn = this.el<HTMLButtonElement>(`van-upg-${sys}`);
+      if (tier >= 4) {
+        this.el(`van-upg-lbl-${sys}`).textContent = `${upgNames[sys]} (MAX)`;
+        this.el(`van-upg-cost-${sys}`).textContent = 'T4';
+        btn.disabled = true;
+      } else {
+        const cost = VAN_UPGRADE_COSTS[tier];
+        this.el(`van-upg-lbl-${sys}`).textContent = `${upgNames[sys]} T${tier}→T${tier + 1}`;
+        this.el(`van-upg-cost-${sys}`).textContent = `${cost} ₿`;
+        btn.disabled = h[6] < cost;
       }
     }
 
-    if (s.pendingPerkChoice && !this.perkRendered && s.phase !== 'gameover') {
-      this.renderPerkModal();
+    // State Modals
+    if (gState !== this.lastState) {
+      this.lastState = gState;
+      this.el('packup-modal').classList.toggle('hidden', gState !== GS_PACKUP);
+      this.el('roadtrip-overlay').classList.toggle('hidden', gState !== GS_ROADTRIP);
+      this.el('dilemma-modal').classList.toggle('hidden', gState !== GS_DILEMMA);
+      if (gState === GS_PACKUP) this.renderPackUpModal();
+      if (gState === GS_DILEMMA) this.renderDilemmaModal();
     }
 
-    if (s.phase === 'gameover') {
-      s.saveHighScores(true);
-      const modal = this.el('modal-overlay');
-      if (modal.classList.contains('hidden')) {
-        modal.classList.remove('hidden');
-        this.el('modal-stats').innerHTML = `
-          <div>Score: <strong>${Math.floor(s.score).toLocaleString()}</strong></div>
-          <div>Reached: <strong>Level ${currLvl} • Round ${rInLvl}/3</strong></div>
-          <div>Zombies Killed: <strong>${s.zombiesKilled}</strong></div>
-          <div>Total BTC Mined: <strong>₿${s.totalBtcMined.toFixed(4)}</strong></div>
-        `;
+    if (gState === GS_ROADTRIP) {
+      const from = MAP_SPECS[this.bridge.world.pendingDilemmaIdx];
+      const to = MAP_SPECS[this.bridge.world.pendingDilemmaIdx + 1];
+      this.el('rt-title').textContent = `DRIVING TO ${to.name.toUpperCase()}...`;
+      this.el('rt-odo').textContent = `${Math.round(h[24])} km (from ${from.odometerKm} km)`;
+    }
+
+    if ((gState === GS_VICTORY || gState === GS_DEFEAT) && !this.endScoreEmitted) {
+      this.endScoreEmitted = true;
+      const summary = JSON.parse(this.bridge.getScoreSummaryJson()) as CampaignScoreSummary;
+      this.el('end-badge').textContent = summary.victory ? `VICTORY • GRADE ${summary.grade}` : 'CONVOY BREACHED';
+      this.el('end-title').textContent = summary.victory ? 'CITADEL GATES REACHED!' : 'VAN DESTROYED';
+      this.el('end-stats').innerHTML = `
+        <div>Score: <strong>${summary.score}</strong></div>
+        <div>Map Reached: <strong>${summary.mapReached}/10 (${summary.odometerKm} km)</strong></div>
+        <div>Total BTC Mined: <strong>${summary.totalBtcMined} ₿</strong></div>
+        <div>Solar Harvested: <strong>${summary.totalKwhHarvested} kWh</strong></div>
+        <div>Zombies Defeated: <strong>${summary.totalKills}</strong></div>
+        <div>Zero-Brownout Bonus: <strong>${summary.zeroBrownoutBonus ? 'YES (+1000)' : 'NO'}</strong></div>
+      `;
+      this.el('end-modal').classList.remove('hidden');
+
+      const rec = this.highScores.normal;
+      if (summary.score > rec.bestScore) {
+        rec.bestScore = summary.score;
+        rec.bestLevel = summary.mapReached;
+        rec.bestKills = Math.max(rec.bestKills, summary.totalKills);
+        void this.auth.syncHighScores('normal', rec, this.highScores);
       }
+      if (summary.victory) window.onCampaignComplete?.(summary);
     }
   }
 }
