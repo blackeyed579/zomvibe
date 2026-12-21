@@ -23,8 +23,8 @@
       <div class="hud-group left">
         <button id="btn-open-menu" class="pill-btn" type="button">⏸ MENU</button>
         <div class="chip brand">
-          <span class="brand-title">SOLAR CONVOY</span>
-          <strong id="hud-map-badge">M1 • 480 km</strong>
+          <span class="brand-title">LA CONVOY</span>
+          <strong id="hud-map-badge">M1 • BOULDER • 460km→LA</strong>
         </div>
         <div id="hud-phase-chip" class="chip phase">
           <span id="hud-phase-lbl">☀️ DAY</span>
@@ -67,7 +67,7 @@
     <div id="top-center-stack">
       <div id="hud-boss-bar" class="hidden">
         <div class="boss-head">
-          <span>👑 APEX BEHEMOTH — THE BRIDGEBREAKER</span>
+          <span>👑 APEX BEHEMOTH — 6TH STREET VIADUCT</span>
           <span id="boss-phase-tag" class="phase-tag">PHASE 1</span>
           <span id="boss-hp-pct">100%</span>
         </div>
@@ -122,7 +122,7 @@
     <aside id="market-drawer" class="panel">
       <div class="drawer-head">
         <div>
-          <h3>CITADEL DRONE MARKET</h3>
+          <h3>LA DRONE MARKET</h3>
           <span id="hud-drone-eta">ETA: 42s • DAY RATE</span>
         </div>
         <button id="btn-close-market" class="icon-close" type="button">✕</button>
@@ -149,6 +149,7 @@
         <div>
           <h3 id="hp-title">HARDPOINT #1</h3>
           <span id="hp-subtitle">Select turret to deploy</span>
+          <div id="hp-terrain-badge" class="terrain-tag">VALLEY PERIMETER</div>
         </div>
         <button id="btn-hp-close" class="icon-close" type="button">✕</button>
       </div>
@@ -174,8 +175,11 @@
     <!-- ROAD-TRIP CINEMATIC OVERLAY -->
     <div id="roadtrip-overlay" class="hidden">
       <div class="rt-banner panel">
-        <strong id="rt-title">DRIVING TO NEXT REGION...</strong>
-        <span id="rt-odo">480 km → 430 km</span>
+        <div id="rt-route-map" class="rt-map-slot"></div>
+        <div class="rt-text">
+          <strong id="rt-title">DRIVING TO NEXT REGION...</strong>
+          <span id="rt-odo">460 km → 405 km to LA</span>
+        </div>
         <button id="btn-skip-rt" class="pill-btn" type="button">SKIP [SPACE]</button>
       </div>
     </div>
@@ -206,7 +210,9 @@
           <button id="btn-pause-logout" class="pill-btn" type="button">ACCOUNT</button>
         </div>
 
-        <div class="drawer-subhead">CAMPAIGN MAP QUICK-JUMP (1–10)</div>
+        <div class="drawer-subhead">REAL US ROUTE: BOULDER CITY NV → LOS ANGELES SAFE CITY (CLICK PIN)</div>
+        <div id="pause-route-map" class="route-map-wrap"></div>
+        <div id="pause-gps-meta" class="gps-meta">35.978°N, 114.832°W • 640–960m DEM</div>
         <div id="map-jump-grid" class="map-jump-grid"></div>
 
         <div class="drawer-subhead">LEADERBOARD (<span id="lb-user-lbl">Guest</span>)</div>
@@ -227,13 +233,14 @@
     <div id="auth-overlay" class="modal-backdrop">
       <div class="auth-card panel">
         <div class="auth-left">
-          <span class="badge-tag">ZOMVIBE.COM // 3D SOLAR CONVOY</span>
-          <h1>DRIVE. MINE. SURVIVE TO THE CITADEL.</h1>
-          <p>Lead a family in an armored camper van across 10 regions (480 km → 0 km). Balance solar wattage, ASIC Bitcoin mining, drone logistics, neon cables, and 12 turret evolutions.</p>
+          <span class="badge-tag">ZOMVIBE.COM // REAL US TERRAIN</span>
+          <h1>DRIVE I-15 TO LOS ANGELES SAFE CITY.</h1>
+          <p>Real Copernicus 90m elevation maps from Boulder City NV across the Mojave, Cajon Pass (1,457m), and LA River 6th Street Viaduct.</p>
+          <div id="auth-route-map" class="route-map-wrap auth-map"></div>
           <ul>
-            <li>⚡ Real <strong>3-Bus Power &amp; Brownout</strong> physics</li>
-            <li>🛸 <strong>Citadel Drone Market</strong> with live scarcity pricing</li>
-            <li>👑 <strong>10 Biomes</strong> culminating in the Apex Behemoth bridge siege</li>
+            <li>⛰️ Real <strong>High-Ground Ridges (+10–22% range)</strong> &amp; mountain blockers</li>
+            <li>🌊 <strong>Mojave &amp; Santa Ana Rivers</strong> slow fording waves -25%</li>
+            <li>⚡ <strong>3-Bus Solar/ASIC Power</strong>, Drone Market &amp; 12 turret evolutions</li>
           </ul>
         </div>
         <div class="auth-right">
@@ -265,7 +272,7 @@
     <div id="end-modal" class="modal-backdrop hidden">
       <div class="modal-card panel center">
         <span id="end-badge" class="badge-tag">CAMPAIGN COMPLETE</span>
-        <h2 id="end-title">CITADEL GATES REACHED!</h2>
+        <h2 id="end-title">LOS ANGELES SAFE CITY REACHED!</h2>
         <div id="end-stats" class="end-stats"></div>
         <div class="modal-actions">
           <button id="btn-end-retry" class="secondary-btn" type="button">RETRY MAP</button>

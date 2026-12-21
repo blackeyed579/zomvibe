@@ -1,5 +1,11 @@
 import { CampaignScoreSummary } from '../state/GameState';
 import {
+  getHardpointElevationBonus,
+  isInRiverFord,
+  isMountainBlocker,
+  sampleTerrainHeight,
+} from './RealTerrainData';
+import {
   CABLE_F32_STRIDE,
   CABLE_MAX_HP,
   CABLE_REPAIR_COST,
@@ -604,13 +610,15 @@ export class SimWorld {
     const slot = this.turrets.find((t) => !t.active);
     if (!slot) return false;
     const spec = TURRET_SPECS[kind];
-    const tierMult = tier === 1 ? 1 : tier === 2 ? 1.35 : 1.75;
-    const bonusRange = 1 + (hpDef.rangeBonus || 0);
+    const groundY = sampleTerrainHeight(this.mapIdx, hpDef.x, hpDef.z, map.lanes, map.vanX, map.vanZ);
+    const vanGroundY = sampleTerrainHeight(this.mapIdx, map.vanX, map.vanZ, map.lanes, map.vanX, map.vanZ);
+    const elevBonus = getHardpointElevationBonus(this.mapIdx, hpDef.x, hpDef.z, map.lanes, map.vanX, map.vanZ);
+    const bonusRange = 1 + Math.min(0.24, (hpDef.rangeBonus || 0) + elevBonus);
     const maxHp = Math.round((spec.maxHp + (kind === 1 && branch === 2 ? 350 : 0)) * (tier >= 2 ? 1.25 : 1));
     slot.active = true;
     slot.hpId = hpId;
     slot.x = hpDef.x;
-    slot.y = hpDef.tier === 0 ? 2.4 : 0.0;
+    slot.y = hpDef.tier === 0 ? vanGroundY + 2.45 : groundY;
     slot.z = hpDef.z;
     slot.hpTier = hpDef.tier;
     slot.kind = kind;
@@ -727,7 +735,14 @@ export class SimWorld {
       t.tier = 3;
       t.branch = branch as 1 | 2;
       t.totalInvested += cost;
-      if (t.kind === 0 && branch === 2) t.range = 18.0;
+      if (t.kind === 0 && branch === 2) {
+        const map = MAP_SPECS[this.mapIdx];
+        const hpDef = map.hardpoints.find((h) => h.id === t.hpId);
+        const elevBonus = hpDef
+          ? Math.min(0.24, (hpDef.rangeBonus || 0) + getHardpointElevationBonus(this.mapIdx, hpDef.x, hpDef.z, map.lanes, map.vanX, map.vanZ))
+          : 0;
+        t.range = 18.0 * (1 + elevBonus);
+      }
       if (t.kind === 1 && branch === 2) {
         t.maxHp += 350;
         t.hp = t.maxHp;
@@ -894,8 +909,10 @@ export class SimWorld {
     const b = this.barrels.find((x) => x.id === barrelId && x.alive);
     if (!b) return 1;
     b.alive = false;
+    const map = MAP_SPECS[this.mapIdx];
+    const bY = sampleTerrainHeight(this.mapIdx, b.x, b.z, map.lanes, map.vanX, map.vanZ);
     const rad = this.mapIdx === 7 && this.map8BarrelDouble ? 11.0 : 5.5;
-    this.emitFx(FX_BARREL_BLAST, b.x, 0.5, b.z, 0, rad, 0, 0);
+    this.emitFx(FX_BARREL_BLAST, b.x, bY + 0.5, b.z, 0, rad, 0, 0);
     for (const z of this.zombies) {
       if (!z.active) continue;
       if (Math.hypot(z.x - b.x, z.z - b.z) <= rad) {
@@ -1222,8 +1239,8 @@ export class SimWorld {
     z.id = this.nextEntityId++;
     z.archetype = archetype;
     z.x = sx !== undefined ? sx : lane[0].x + this.rng.range(-1.5, 1.5);
-    z.y = 0;
     z.z = sz !== undefined ? sz : lane[0].z + this.rng.range(-1.5, 1.5);
+    z.y = sampleTerrainHeight(this.mapIdx, z.x, z.z, map.lanes, map.vanX, map.vanZ);
     z.yaw = Math.atan2(map.vanZ - z.z, map.vanX - z.x);
     z.hp = scaledHp;
     z.maxHp = scaledHp;
@@ -1421,7 +1438,7 @@ export class SimWorld {
         for (const lz of targets) {
           if (lz.archetype === 8 && t.laserRampSec > 3.0) lz.armorCrackTimer = Math.max(lz.armorCrackTimer, 8.0);
           this.damageZombie(lz, dps * share * DT, true, 0);
-          this.emitFx(FX_LASER_BEAM, t.x, t.y + 1.1, t.z, lz.x, 1.0, lz.z, 0);
+          this.emitFx(FX_LASER_BEAM, t.x, t.y + 1.1, t.z, lz.x, lz.y + 1.0, lz.z, 0);
         }
         continue;
       }
@@ -1481,8 +1498,8 @@ export class SimWorld {
           this.damageZombie(cz, baseDmg, true, 0);
           if (t.tier === 3 && t.branch === 1) cz.stunTimer = Math.max(cz.stunTimer, 0.45);
           if (t.tier === 3 && t.branch === 2) cz.armorCrackTimer = Math.max(cz.armorCrackTimer, 5.0);
-          this.emitFx(FX_TESLA_ARC, px, py, pz, cz.x, 1.0, cz.z, 0);
-          px = cz.x; py = 1.0; pz = cz.z;
+          this.emitFx(FX_TESLA_ARC, px, py, pz, cz.x, cz.y + 1.0, cz.z, 0);
+          px = cz.x; py = cz.y + 1.0; pz = cz.z;
         }
       }
     }
@@ -1656,6 +1673,8 @@ export class SimWorld {
       if (z.archetype === 1) spd *= sprinterSpeedMult;
       if (z.slowTimer > 0) spd *= 0.55;
       if (z.howlerBuffTimer > 0) spd *= 1.3;
+      // River ford wading slow (real Mojave / Santa Ana River crossings outside bridges!)
+      if (z.archetype !== 8 && isInRiverFord(this.mapIdx, z.x, z.z)) spd *= 0.75;
 
       // Acid Spitter targets Supply Drones within 18m or Outer Turrets
       if (z.archetype === 3 && z.specialCd <= 0) {
@@ -1716,8 +1735,33 @@ export class SimWorld {
       const dx = tx - z.x;
       const dz = tz - z.z;
       const len = Math.hypot(dx, dz) || 1;
-      z.x += (dx / len) * spd * DT;
-      z.z += (dz / len) * spd * DT;
+      const dirX = dx / len;
+      const dirZ = dz / len;
+      let nextX = z.x + dirX * spd * DT;
+      let nextZ = z.z + dirZ * spd * DT;
+
+      // Mountain/canyon wall collision: slide smoothly around steep terrain cliffs
+      if (z.archetype !== 8 && isMountainBlocker(this.mapIdx, nextX, nextZ, map.lanes, map.vanX, map.vanZ)) {
+        const perpX = -dirZ;
+        const perpZ = dirX;
+        const s1x = z.x + perpX * spd * DT;
+        const s1z = z.z + perpZ * spd * DT;
+        const s2x = z.x - perpX * spd * DT;
+        const s2z = z.z - perpZ * spd * DT;
+        const h1 = sampleTerrainHeight(this.mapIdx, s1x, s1z, map.lanes, map.vanX, map.vanZ);
+        const h2 = sampleTerrainHeight(this.mapIdx, s2x, s2z, map.lanes, map.vanX, map.vanZ);
+        if (h1 <= h2 && h1 < 2.2) {
+          nextX = s1x; nextZ = s1z;
+        } else if (h2 < 2.2) {
+          nextX = s2x; nextZ = s2z;
+        } else {
+          nextX = z.x; nextZ = z.z;
+        }
+      }
+
+      z.x = nextX;
+      z.z = nextZ;
+      z.y = sampleTerrainHeight(this.mapIdx, z.x, z.z, map.lanes, map.vanX, map.vanZ);
       z.yaw = Math.atan2(dx, dz);
       z.walkPhase += DT * spd * 4.0;
     }
@@ -1742,8 +1786,8 @@ export class SimWorld {
       this.btc += spec.bounty;
       this.totalBtcMined += spec.bounty;
       this.score += spec.bounty * 12;
-      this.emitFx(FX_ZOMBIE_DEATH, z.x, 0.8, z.z, z.archetype, 0, 0, 0);
-      this.emitFx(FX_BTC_POPUP, z.x, 1.6, z.z, spec.bounty, 0, 0, 0);
+      this.emitFx(FX_ZOMBIE_DEATH, z.x, z.y + 0.8, z.z, z.archetype, 0, 0, 0);
+      this.emitFx(FX_BTC_POPUP, z.x, z.y + 1.6, z.z, spec.bounty, 0, 0, 0);
 
       if (z.archetype === 6) {
         // Voltaic Bloater death EMP

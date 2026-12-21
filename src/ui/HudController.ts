@@ -1,6 +1,11 @@
 import { ConvoyAudio } from '../audio/ConvoyAudio';
 import { AuthService, UserProfile } from '../services/AuthService';
 import {
+  REAL_TERRAIN_MAPS,
+  getHardpointElevationBonus,
+  getTerrainTacticalTag,
+} from '../sim/RealTerrainData';
+import {
   CARGO_SLOTS,
   GS_DAY,
   GS_DEFEAT,
@@ -18,6 +23,7 @@ import {
 import { WasmBridge } from '../sim/WasmBridge';
 import { CampaignScoreSummary, HighScoreBoard, createEmptyHighScoreBoard } from '../state/GameState';
 import { ConvoyScene } from '../visuals/ConvoyScene';
+import { renderUsRouteMapSvg } from './UsRouteMap';
 
 declare global {
   interface Window {
@@ -98,6 +104,12 @@ export class HudController {
       upgList.appendChild(btn);
     });
 
+    // Title screen US Southwest Route Map
+    const authMap = document.getElementById('auth-route-map');
+    if (authMap) {
+      authMap.innerHTML = renderUsRouteMapSvg({ activeMapIdx: 0 });
+    }
+
     // Map Quick-Jump Grid (1..10)
     const mjGrid = this.el('map-jump-grid');
     mjGrid.innerHTML = '';
@@ -106,7 +118,8 @@ export class HudController {
       btn.type = 'button';
       btn.className = 'mj-btn';
       btn.dataset.mapIdx = String(map.index);
-      btn.textContent = `M${map.index + 1} • ${map.odometerKm}km`;
+      btn.textContent = `M${map.index + 1} ${REAL_TERRAIN_MAPS[map.index].shortName}`;
+      btn.title = `${map.name} (${map.elevLabel}) • ${map.odometerKm}km to LA`;
       btn.addEventListener('click', () => {
         this.bridge.cmdJumpToMap(map.index);
         this.selectHardpoint(null);
@@ -279,8 +292,32 @@ export class HudController {
 
   private renderPauseMenu(): void {
     const mIdx = this.bridge.hudSnapshot[14] | 0;
-    this.el('pause-sub').textContent = `Map ${mIdx + 1}/10 • ${MAP_SPECS[mIdx].name}`;
+    const map = MAP_SPECS[mIdx];
+    const rm = REAL_TERRAIN_MAPS[mIdx];
+    this.el('pause-sub').textContent = `Map ${mIdx + 1}/10 • ${map.name} (${map.elevLabel})`;
     this.el('lb-user-lbl').textContent = this.auth.currentUser?.username || 'Guest';
+
+    const pMap = document.getElementById('pause-route-map');
+    if (pMap) {
+      pMap.innerHTML = renderUsRouteMapSvg({ activeMapIdx: mIdx, interactive: true });
+      pMap.querySelectorAll<SVGGElement>('.route-pin.clickable').forEach((pin) => {
+        pin.addEventListener('click', () => {
+          const idx = Number(pin.dataset.mapIdx);
+          if (Number.isFinite(idx)) {
+            this.bridge.cmdJumpToMap(idx);
+            this.selectHardpoint(null);
+            this.endScoreEmitted = false;
+            this.setPaused(false);
+            this.update(60);
+          }
+        });
+      });
+    }
+    const gpsEl = document.getElementById('pause-gps-meta');
+    if (gpsEl) {
+      gpsEl.textContent = `${rm.lat.toFixed(3)}°N, ${Math.abs(rm.lon).toFixed(3)}°W • ${rm.minElevM}–${rm.maxElevM}m DEM • ${map.terrainAdvantage}`;
+    }
+
     document.querySelectorAll<HTMLButtonElement>('.mj-btn').forEach((b) => {
       b.classList.toggle('active', Number(b.dataset.mapIdx) === mIdx);
     });
@@ -316,15 +353,23 @@ export class HudController {
     const turret = this.bridge.world.getTurretRecord(hpId);
 
     this.el('hp-popup').classList.remove('hidden');
-    const tierName = hpDef.tier === 0 ? 'CHASSIS' : hpDef.tier === 1 ? 'INNER RING' : 'OUTER CHOKE';
+    const tierName = hpDef.tier === 0 ? 'CHASSIS' : hpDef.tier === 1 ? 'INNER RING' : 'OUTER RIDGE';
     this.el('hp-title').textContent = `${tierName} #${hpId + 1}`;
+    const tBadge = document.getElementById('hp-terrain-badge');
+    if (tBadge) {
+      tBadge.textContent = getTerrainTacticalTag(map.index, hpDef.tier, hpDef.x, hpDef.z, map.lanes, map.vanX, map.vanZ);
+    }
+    const elevBonus = Math.min(
+      0.24,
+      (hpDef.rangeBonus || 0) + getHardpointElevationBonus(map.index, hpDef.x, hpDef.z, map.lanes, map.vanX, map.vanZ)
+    );
 
     const buildGrid = this.el('hp-build-grid');
     const manageBox = this.el('hp-manage-box');
 
     if (!turret) {
       this.scene.setSelectedHardpoint(hpId, 0);
-      this.el('hp-subtitle').textContent = 'Build a Kinetic or Energy Turret';
+      this.el('hp-subtitle').textContent = elevBonus > 0 ? `High-ground bonus: +${Math.round(elevBonus * 100)}% Range!` : 'Build a Kinetic or Energy Turret';
       buildGrid.classList.remove('hidden');
       manageBox.classList.add('hidden');
       buildGrid.innerHTML = '';
@@ -336,9 +381,10 @@ export class HudController {
         btn.className = `hp-t-btn ${spec.category}`;
         btn.disabled = this.bridge.world.btc < effCost;
         const dps = spec.id === 5 ? 'REVEAL' : spec.id === 4 ? '28→120 DPS' : `${Math.round(spec.damage * spec.rate)} DPS`;
+        const effRng = (spec.range * (1 + elevBonus)).toFixed(1);
         const kwhStr = (spec.buPerShot / 10).toFixed(2).replace(/\.?0+$/, '');
         const costTag = spec.category === 'energy' ? `${kwhStr}kWh` : `${spec.ammoPerShot}Am`;
-        btn.innerHTML = `<strong>${spec.shortName}</strong><span>${effCost} ₿ ${discount > 0 ? '★' : ''}</span><small>${dps} · ${spec.range}m · ${costTag}</small>`;
+        btn.innerHTML = `<strong>${spec.shortName}</strong><span>${effCost} ₿ ${discount > 0 ? '★' : ''}</span><small>${dps} · ${effRng}m · ${costTag}</small>`;
         btn.addEventListener('click', () => {
           if (this.bridge.cmdPlaceTurret(hpId, spec.id) === 0) {
             this.audio.playUiClick();
@@ -495,7 +541,9 @@ export class HudController {
     this.audio.setPhaseMood(gState, h[20] | 0);
 
     // Top HUD
-    this.el('hud-map-badge').textContent = `M${mapIdx + 1} • ${Math.round(h[24])} km`;
+    const rm = REAL_TERRAIN_MAPS[mapIdx] || REAL_TERRAIN_MAPS[0];
+    this.el('hud-map-badge').textContent = `M${mapIdx + 1} • ${rm.shortName.toUpperCase()} • ${Math.round(h[24])}km→LA`;
+    this.el('hud-map-badge').title = `${map.name} (${map.elevLabel}) — ${rm.lat.toFixed(3)}°N, ${Math.abs(rm.lon).toFixed(3)}°W`;
     const phaseChip = this.el('hud-phase-chip');
     phaseChip.classList.toggle('night', gState === GS_NIGHT);
     this.el('hud-phase-lbl').textContent = gState === GS_DAY ? `☀️ ${Math.ceil(45 - h[1] * 45)}s` : gState === GS_NIGHT ? `🌙 ${h[18] | 0} LEFT` : 'CONVOY';
@@ -623,15 +671,23 @@ export class HudController {
     if (gState === GS_ROADTRIP) {
       const from = MAP_SPECS[this.bridge.world.pendingDilemmaIdx];
       const to = MAP_SPECS[this.bridge.world.pendingDilemmaIdx + 1];
-      this.el('rt-title').textContent = `DRIVING TO ${to.name.toUpperCase()}...`;
-      this.el('rt-odo').textContent = `${Math.round(h[24])} km (from ${from.odometerKm} km)`;
+      this.el('rt-title').textContent = `I-15 → ${to.name.toUpperCase()}...`;
+      this.el('rt-odo').textContent = `${Math.round(h[24])} km to LA (from ${from.odometerKm} km)`;
+      const rtMap = document.getElementById('rt-route-map');
+      if (rtMap) {
+        rtMap.innerHTML = renderUsRouteMapSvg({
+          activeMapIdx: from.index,
+          compact: true,
+          roadTripProgress: { fromIdx: from.index, toIdx: to.index, t: h[1] },
+        });
+      }
     }
 
     if ((gState === GS_VICTORY || gState === GS_DEFEAT) && !this.endScoreEmitted) {
       this.endScoreEmitted = true;
       const summary = JSON.parse(this.bridge.getScoreSummaryJson()) as CampaignScoreSummary;
       this.el('end-badge').textContent = summary.victory ? `VICTORY • GRADE ${summary.grade}` : 'CONVOY BREACHED';
-      this.el('end-title').textContent = summary.victory ? 'CITADEL GATES REACHED!' : 'VAN DESTROYED';
+      this.el('end-title').textContent = summary.victory ? 'LOS ANGELES SAFE CITY REACHED!' : 'VAN DESTROYED';
       this.el('end-stats').innerHTML = `
         <div>Score: <strong>${summary.score}</strong></div>
         <div>Map Reached: <strong>${summary.mapReached}/10 (${summary.odometerKm} km)</strong></div>

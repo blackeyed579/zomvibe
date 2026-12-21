@@ -187,6 +187,20 @@ html, body {
 .hp-t-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .hp-t-btn small { color: var(--muted); font-size: 0.5rem; }
 .hp-stat { font-family: var(--font-mono); font-size: 0.64rem; color: #38bdf8; margin: 6px 0; }
+.terrain-tag {
+  display: inline-block; margin-top: 3px; padding: 2px 6px; border-radius: 999px;
+  font-family: var(--font-mono); font-size: 0.54rem; font-weight: 800;
+  color: #fde68a; background: rgba(251, 191, 36, 0.16); border: 1px solid rgba(251, 191, 36, 0.45);
+}
+.route-map-wrap { width: 100%; border-radius: 8px; overflow: hidden; }
+.us-route-svg { display: block; width: 100%; height: auto; max-height: 175px; }
+.us-route-svg.compact { width: 120px; max-height: 76px; }
+.auth-map .us-route-svg { max-height: 162px; }
+.route-pin.clickable { cursor: pointer; }
+.route-pin.clickable:hover circle { stroke: #ffffff; stroke-width: 2.5; }
+.gps-meta { font-family: var(--font-mono); font-size: 0.58rem; color: #7dd3fc; text-align: center; }
+.rt-text { display: flex; flex-direction: column; gap: 2px; }
+.rt-map-slot { flex-shrink: 0; }
 .hp-upg-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
 .action-btn {
   width: 100%; padding: 6px 8px; border-radius: 6px; font-family: var(--font-mono); font-size: 0.62rem;
@@ -277,6 +291,8 @@ html, body {
   .auth-card { grid-template-columns: 1fr; max-height: 92dvh; overflow-y: auto; }
   .auth-left { padding: 14px; border-right: none; border-bottom: 1px solid rgba(148,163,184,0.2); }
   .auth-left ul { display: none; }
+  .auth-map .us-route-svg { max-height: 125px; }
+  .rt-map-slot { display: none; }
   .map-jump-grid { grid-template-columns: repeat(2, 1fr); }
   .modal-actions { grid-template-columns: repeat(3, 1fr); gap: 5px; }
   .modal-actions button { padding: 8px 4px; font-size: 0.6rem; }
@@ -294,15 +310,18 @@ html, body {
     justify-content: space-between;
     gap: 3px;
   }
-  #top-center-stack { top: 64px; }
-  #market-drawer { top: 66px; }
+  #top-center-stack { top: 78px; }
+  #market-drawer { top: 78px; }
   .batt-chip .kw-pos,
   .batt-chip .kw-neg,
   .batt-chip small { display: none; }
   .day1-tip { display: none; }
 }
 
-/* Compact single-row bottom panel in phone landscape (844x390) */
+/* Avoid #hp-popup overlapping #power-family-panel on medium-narrow desktops (e.g. 980px) */
+@media (max-width: 1120px) and (min-width: 821px) {
+  #hp-popup { left: auto; right: 274px; transform: none; width: min(390px, calc(100vw - 620px)); min-width: 300px; }
+}
 @media (max-height: 500px) {
   #power-family-panel {
     width: calc(100vw - 12px);
