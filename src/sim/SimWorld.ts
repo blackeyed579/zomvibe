@@ -6,6 +6,8 @@ import {
   sampleTerrainHeight,
 } from './RealTerrainData';
 import {
+  BARRICADE_COST,
+  BARRICADE_MAX_HP,
   CABLE_F32_STRIDE,
   CABLE_MAX_HP,
   CABLE_REPAIR_COST,
@@ -16,6 +18,7 @@ import {
   CS_SEVERED,
   CS_STRAINED,
   DAY_DURATION_SEC,
+  DIFFICULTY_SPECS,
   DK_CITADEL_SUPPORT,
   DK_MOM_STRAFE,
   DK_RECON,
@@ -34,8 +37,13 @@ import {
   FX_F32_STRIDE,
   FX_HIT_POPUP,
   FX_LASER_BEAM,
+  FX_MINE_BLAST,
   FX_MUZZLE,
+  FX_OVERDRIVE,
+  FX_SNIPER_SHOT,
+  FX_SURGE_HORN,
   FX_TESLA_ARC,
+  FX_VAN_HIT,
   FX_ZOMBIE_DEATH,
   GS_DAY,
   GS_DEFEAT,
@@ -47,6 +55,9 @@ import {
   GS_VICTORY,
   HUD_SNAPSHOT_LEN,
   H_GEN,
+  MANUAL_FIRE_AMMO,
+  MANUAL_FIRE_CD,
+  MANUAL_FIRE_DMG,
   MAP_SPECS,
   MARKET_SKUS,
   MAX_CABLES,
@@ -55,6 +66,7 @@ import {
   MAX_PROJECTILES,
   MAX_TURRETS,
   MAX_ZOMBIES,
+  MINE_COST,
   M_DRAW,
   M_HASH,
   PK_ACID,
@@ -83,6 +95,7 @@ import {
   ZOMBIE_U32_STRIDE,
   ZS_ARMOR_CRACKED,
   ZS_BURNING,
+  ZS_ELITE,
   ZS_HOWLER_BUFFED,
   ZS_SLOWED,
   ZS_STEALTHED,
@@ -130,9 +143,23 @@ interface ZombieRec {
   armorCrackTimer: number;
   howlerBuffTimer: number;
   bossPhase: number;
+  isElite: boolean;
   laserRampHits: number;
   targetDroneIdx: number;
   targetCableHpIdx: number;
+}
+
+export interface RoadDefenseRec {
+  id: number;
+  kind: 0 | 1; // 0 = Barbed-Wire Barricade, 1 = Proximity Blast Mine
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  hp: number;
+  maxHp: number;
+  armTimer: number;
+  alive: boolean;
 }
 
 interface TurretRec {
@@ -351,14 +378,29 @@ export class SimWorld {
   public decoyX = 0;
   public decoyZ = 0;
 
-  // Wave Intel & Spawner
+  // Wave Intel, Difficulty & Active Combat Systems
+  public difficulty: 0 | 1 | 2 = 1; // Default: HARDCORE for real AAA tension!
   public reconRevealed = false;
   public waveSpawnQueue: number[] = [];
+  public waveInitialTotal = 1;
   public spawnTimer = 0;
+  public surgeTriggered = false;
+  public surgeBannerTimer = 0;
   public map7LightningTimer = 22.0;
   public bossSupportDroneTimer = 18.0;
   public totalKills = 0;
   public score = 0;
+
+  // Manual Roof Marksman, Priority Focus, Combo & Overdrive
+  public manualFireCd = 0;
+  public priorityZombieId = -1;
+  public lastManualYaw = 0;
+  public comboCount = 0;
+  public comboDecayTimer = 0;
+  public overdrivePct = 0;
+  public overdriveTimer = 0;
+  public roadDefenses: RoadDefenseRec[] = [];
+  private nextRoadDefId = 1;
 
   // Pools
   private zombies: ZombieRec[] = [];
@@ -376,7 +418,7 @@ export class SimWorld {
         active: false, id: 0, archetype: 0, x: 0, y: 0, z: 0, yaw: 0, hp: 0, maxHp: 1,
         walkPhase: 0, hitFlash: 0, laneIdx: 0, wpIdx: 0, attackCd: 0, specialCd: 0,
         stunTimer: 0, slowTimer: 0, burnTimer: 0, burnDps: 0, uvTimer: 0,
-        armorCrackTimer: 0, howlerBuffTimer: 0, bossPhase: 0, laserRampHits: 0,
+        armorCrackTimer: 0, howlerBuffTimer: 0, bossPhase: 0, isElite: false, laserRampHits: 0,
         targetDroneIdx: -1, targetCableHpIdx: -1,
       });
     }
@@ -410,21 +452,25 @@ export class SimWorld {
     this.syncBuffers();
   }
 
+  public setDifficulty(diff: number): void {
+    this.difficulty = Math.max(0, Math.min(2, Math.round(diff))) as 0 | 1 | 2;
+  }
+
   public startCampaign(): void {
-    this.btc = 300;
+    this.btc = 225;
     this.btcFrac = 0;
     this.totalBtcMined = 0;
     this.totalKwhHarvested = 0;
-    this.ammo = 340;
+    this.ammo = 230;
     this.solarTier = 1;
     this.batteryTier = 1;
     this.rigTier = 1;
     this.cargoTier = 1;
     this.bonusMaxBu = 0;
     this.batteryMaxBu = E_MAX_TIERS[0];
-    this.batteryBu = 980;
-    this.vanMaxHp = 600;
-    this.vanHp = 600;
+    this.batteryBu = 840;
+    this.vanMaxHp = 550;
+    this.vanHp = 550;
     this.minerMode = 1;
     this.lightSlider = 0.9;
     this.defensePriority = true;
@@ -440,6 +486,13 @@ export class SimWorld {
     this.dronesLost = 0;
     this.totalKills = 0;
     this.score = 0;
+    this.comboCount = 0;
+    this.comboDecayTimer = 0;
+    this.overdrivePct = 0;
+    this.overdriveTimer = 0;
+    this.priorityZombieId = -1;
+    this.manualFireCd = 0;
+    this.roadDefenses = [];
     this.permanentBtcMult = 1.0;
     this.freeReconMap4 = false;
     this.coolingMultMap5 = 1.0;
@@ -463,14 +516,18 @@ export class SimWorld {
     this.rigTier = Math.min(4, 1 + Math.floor(idx / 3));
     this.cargoTier = Math.min(4, 1 + Math.floor(idx / 3));
     this.batteryMaxBu = E_MAX_TIERS[this.batteryTier - 1] + this.bonusMaxBu;
-    this.batteryBu = this.batteryMaxBu * 0.9;
-    this.vanMaxHp = 600 + idx * 55;
+    this.batteryBu = this.batteryMaxBu * 0.78;
+    this.vanMaxHp = 550 + idx * 50;
     this.vanHp = this.vanMaxHp;
-    this.btc = 360 + idx * 90;
-    this.ammo = 420 + idx * 90;
+    this.btc = 270 + idx * 75;
+    this.ammo = 280 + idx * 70;
     this.minerHeat = 0;
+    this.comboCount = 0;
+    this.overdrivePct = 0;
+    this.overdriveTimer = 0;
+    this.roadDefenses = [];
     this.kinTokens = 1;
-    this.engTokens = 1;
+    this.engTokens = idx >= 2 ? 1 : 0;
     this.scarcity = [0, 0, 0, 0, 0];
     this.loadMap(idx, true);
     this.saveSnapshot();
@@ -547,6 +604,10 @@ export class SimWorld {
     for (const p of this.projectiles) p.active = false;
     for (const d of this.drones) d.active = false;
     for (const c of this.cryoPuddles) c.active = false;
+    this.roadDefenses = [];
+    this.priorityZombieId = -1;
+    this.surgeTriggered = false;
+    this.surgeBannerTimer = 0;
 
     const map = MAP_SPECS[idx];
     this.barrels = map.barrels.map((b) => ({ id: b.id, x: b.x, z: b.z, alive: true }));
@@ -922,6 +983,83 @@ export class SimWorld {
     return 0;
   }
 
+  // Active Player Manual Roof Marksman Rifle (Click/Hold zombies or ground during Night!)
+  public cmdManualFire(tx: number, tz: number): number {
+    if (this.gameState !== GS_NIGHT) return 1;
+    if (this.manualFireCd > 0) return 2;
+    const ammoCost = this.overdriveTimer > 0 ? 0 : MANUAL_FIRE_AMMO;
+    if (this.ammo < ammoCost) return 3;
+
+    const map = MAP_SPECS[this.mapIdx];
+    this.ammo -= ammoCost;
+    this.manualFireCd = this.overdriveTimer > 0 ? MANUAL_FIRE_CD * 0.55 : MANUAL_FIRE_CD;
+
+    // Snap onto nearest living zombie within 3.8m of click (generous tactile feel!)
+    let best: ZombieRec | null = null;
+    let bestD = 3.8;
+    for (const z of this.zombies) {
+      if (!z.active) continue;
+      const d = Math.hypot(z.x - tx, z.z - tz);
+      if (d < bestD) { bestD = d; best = z; }
+    }
+
+    const vanY = sampleTerrainHeight(this.mapIdx, map.vanX, map.vanZ, map.lanes, map.vanX, map.vanZ) + 2.95;
+    const hitX = best ? best.x : tx;
+    const hitZ = best ? best.z : tz;
+    const hitY = best
+      ? best.y + 1.25
+      : sampleTerrainHeight(this.mapIdx, tx, tz, map.lanes, map.vanX, map.vanZ) + 0.4;
+    this.lastManualYaw = Math.atan2(hitX - map.vanX, hitZ - map.vanZ);
+
+    this.emitFx(FX_SNIPER_SHOT, map.vanX + 1.8, vanY, map.vanZ, hitX, hitY, hitZ, best ? 1 : 0);
+
+    if (best) {
+      this.priorityZombieId = best.id;
+      const isCritTarget = best.isElite || best.archetype === 8 || best.archetype === 2 || best.archetype === 3 || best.archetype === 4;
+      const dmg = MANUAL_FIRE_DMG * (1 + this.mapIdx * 0.14) * (isCritTarget ? 2.1 : 1.25);
+      this.damageZombie(best, dmg, false, 0.55);
+      this.emitFx(FX_HIT_POPUP, hitX, hitY + 0.6, hitZ, Math.round(dmg), isCritTarget ? 1 : 0, 0, 0);
+      // Small piercing splash if Overdrive active!
+      if (this.overdriveTimer > 0) {
+        for (const oz of this.zombies) {
+          if (oz.active && oz !== best && Math.hypot(oz.x - hitX, oz.z - hitZ) <= 2.8) {
+            this.damageZombie(oz, dmg * 0.45, true, 0.5);
+          }
+        }
+      }
+    }
+    return 0;
+  }
+
+  // Deployable Tactical Road Defenses: 0 = Barbed-Wire Barricade (35 BTC), 1 = Blast Mine (25 BTC)
+  public cmdDeployRoadDefense(kind: 0 | 1, x: number, z: number): number {
+    if (this.gameState !== GS_DAY && this.gameState !== GS_NIGHT) return 1;
+    const cost = kind === 0 ? BARRICADE_COST : MINE_COST;
+    if (this.btc < cost) return 2;
+    const map = MAP_SPECS[this.mapIdx];
+    if (Math.hypot(x - map.vanX, z - map.vanZ) < 4.5) return 3;
+    if (Math.abs(x) > 35 || Math.abs(z) > 22) return 4;
+    if (this.roadDefenses.filter((r) => r.alive).length >= 12) return 5;
+
+    this.btc -= cost;
+    const y = sampleTerrainHeight(this.mapIdx, x, z, map.lanes, map.vanX, map.vanZ);
+    const rotY = Math.atan2(map.vanZ - z, map.vanX - x);
+    this.roadDefenses.push({
+      id: this.nextRoadDefId++,
+      kind,
+      x,
+      y,
+      z,
+      rotY,
+      hp: kind === 0 ? BARRICADE_MAX_HP : 40,
+      maxHp: kind === 0 ? BARRICADE_MAX_HP : 40,
+      armTimer: kind === 1 ? 0.45 : 0,
+      alive: true,
+    });
+    this.syncBuffers();
+    return 0;
+  }
+
   public cmdStartNightEarly(): void {
     if (this.gameState !== GS_DAY) return;
     this.beginNight();
@@ -1057,6 +1195,16 @@ export class SimWorld {
     this.decoyTimer = Math.max(0, this.decoyTimer - DT);
     this.minerOfflineTimer = Math.max(0, this.minerOfflineTimer - DT);
     this.energyTurretStun = Math.max(0, this.energyTurretStun - DT);
+    this.manualFireCd = Math.max(0, this.manualFireCd - DT);
+    this.surgeBannerTimer = Math.max(0, this.surgeBannerTimer - DT);
+    if (this.comboDecayTimer > 0) {
+      this.comboDecayTimer -= DT;
+      if (this.comboDecayTimer <= 0) this.comboCount = 0;
+    }
+    if (this.overdriveTimer > 0) {
+      this.overdriveTimer = Math.max(0, this.overdriveTimer - DT);
+      this.overdrivePct = (this.overdriveTimer / 8.0) * 100;
+    }
 
     this.updatePowerBus();
     this.updateDrones();
@@ -1069,12 +1217,13 @@ export class SimWorld {
     } else if (this.gameState === GS_NIGHT) {
       this.updateNightSpawning();
       this.updateMap7Lightning();
+      this.updateRoadDefenses();
       this.updateTurrets();
       this.updateProjectiles();
       this.updateZombies();
 
       const aliveZ = this.countAliveZombies();
-      this.phaseClockNorm = Math.max(0, Math.min(1, 1 - (aliveZ + this.waveSpawnQueue.length) / 30));
+      this.phaseClockNorm = Math.max(0, Math.min(1, 1 - (aliveZ + this.waveSpawnQueue.length) / Math.max(1, this.waveInitialTotal)));
       if (aliveZ === 0 && this.waveSpawnQueue.length === 0) {
         this.onWaveCleared();
       }
@@ -1165,42 +1314,86 @@ export class SimWorld {
 
   private buildWaveQueue(): void {
     const map = MAP_SPECS[this.mapIdx];
+    const diff = DIFFICULTY_SPECS[this.difficulty] || DIFFICULTY_SPECS[1];
     const q: number[] = [];
+    this.surgeTriggered = false;
+    this.surgeBannerTimer = 0;
 
-    // Final Map 10 Wave 4 = Apex Behemoth Boss!
+    // Final Map 10 Wave 4 = Apex Behemoth Boss + intense escort waves!
     if (this.mapIdx === 9 && this.waveIdx === map.nights) {
       q.push(8); // Boss
-      for (let i = 0; i < 8; i++) q.push(i % 2 === 0 ? 1 : 4);
+      const escorts = Math.round(14 * diff.countMult);
+      for (let i = 0; i < escorts; i++) q.push(i % 3 === 0 ? 3 : i % 2 === 0 ? 1 : 4);
       this.waveSpawnQueue = q;
+      this.waveInitialTotal = q.length;
       return;
     }
 
-    const baseCount = Math.round((10 + this.mapIdx * 4 + this.waveIdx * 5) * map.densityMult);
+    const baseCount = Math.round((13 + this.mapIdx * 5 + this.waveIdx * 6) * map.densityMult * diff.countMult);
     for (let i = 0; i < baseCount; i++) {
       const r = this.rng.nextF32();
-      if (this.mapIdx >= 8 && r < 0.08) q.push(7); // Howler
-      else if (this.mapIdx >= 6 && r < 0.16) q.push(6); // Bloater
-      else if (this.mapIdx >= 3 && r < 0.27) q.push(5); // Stalker
-      else if (this.mapIdx >= 2 && r < 0.39) q.push(4); // Sapper
-      else if (this.mapIdx >= 2 && r < 0.51) q.push(2); // Brute
-      else if (this.mapIdx >= 1 && r < 0.64) q.push(3); // Spitter
-      else if ((this.mapIdx >= 1 || this.waveIdx >= 2) && r < 0.80) q.push(1); // Sprinter
+      if (this.mapIdx >= 8 && r < 0.09) q.push(7); // Howler
+      else if (this.mapIdx >= 6 && r < 0.18) q.push(6); // Bloater
+      else if (this.mapIdx >= 3 && r < 0.29) q.push(5); // Stalker
+      else if (this.mapIdx >= 2 && r < 0.42) q.push(4); // Sapper
+      else if (this.mapIdx >= 1 && r < 0.54) q.push(2); // Brute (arrives earlier for real challenge!)
+      else if (this.mapIdx >= 1 && r < 0.67) q.push(3); // Spitter
+      else if ((this.mapIdx >= 0 && this.waveIdx >= 1) && r < 0.84) q.push(1); // Sprinters from Night 1!
       else q.push(0); // Shambler
     }
     if (this.mapIdx === 1 && this.waveIdx === 1 && this.extraSprintersNextNight > 0) {
       for (let i = 0; i < this.extraSprintersNextNight; i++) q.push(1);
     }
     for (let i = 0; i < this.extraSpitterPerWave; i++) q.push(3);
+
+    // Every map's final wave spawns a signature Map Elite Mini-Boss (tagged with negative sentinel -100 - arch)!
+    if (this.waveIdx === map.nights && this.mapIdx < 9) {
+      const eliteArch = this.mapIdx === 3 ? 5 : this.mapIdx === 6 ? 6 : this.mapIdx === 7 || this.mapIdx === 8 ? 7 : 2;
+      q.splice(Math.floor(q.length * 0.55), 0, -(100 + eliteArch));
+      if (this.difficulty === 2) {
+        // Nightmare double-elite climax!
+        q.splice(Math.floor(q.length * 0.8), 0, -(100 + eliteArch));
+      }
+    }
+
     this.waveSpawnQueue = q;
+    this.waveInitialTotal = Math.max(1, q.length);
   }
 
   private updateNightSpawning(): void {
     if (this.waveSpawnQueue.length === 0) return;
+    const diff = DIFFICULTY_SPECS[this.difficulty] || DIFFICULTY_SPECS[1];
+
+    // Mid-wave HORDE SURGE climax (fires warning horn + spawns a burst of Sprinters/Sappers!)
+    if (!this.surgeTriggered && this.waveSpawnQueue.length <= Math.floor(this.waveInitialTotal * 0.52) && this.waveInitialTotal >= 14) {
+      this.surgeTriggered = true;
+      this.surgeBannerTimer = 4.2;
+      const map = MAP_SPECS[this.mapIdx];
+      this.emitFx(FX_SURGE_HORN, map.vanX, 3.0, map.vanZ, 0, 0, 0, 0);
+      const surgeBurst = Math.min(4 + this.difficulty * 2, this.waveSpawnQueue.length);
+      for (let b = 0; b < surgeBurst; b++) {
+        const entry = this.waveSpawnQueue.shift()!;
+        if (entry < 0) this.spawnZombie(-(entry + 100), undefined, undefined, true);
+        else this.spawnZombie(entry);
+      }
+      this.spawnTimer = 1.1;
+      return;
+    }
+
     this.spawnTimer -= DT;
     if (this.spawnTimer <= 0) {
-      const arch = this.waveSpawnQueue.shift()!;
-      this.spawnZombie(arch);
-      this.spawnTimer = arch === 8 ? 2.5 : Math.max(0.32, 0.95 - this.mapIdx * 0.055);
+      // Coordinated assault pulses (1-3 zombies per burst instead of boring 1-by-1 trickle!)
+      const pulse = this.waveSpawnQueue.length > 8 && this.rng.nextF32() < 0.45 ? 2 : 1;
+      for (let p = 0; p < pulse && this.waveSpawnQueue.length > 0; p++) {
+        const entry = this.waveSpawnQueue.shift()!;
+        if (entry < 0) {
+          this.spawnZombie(-(entry + 100), undefined, undefined, true);
+        } else {
+          this.spawnZombie(entry);
+        }
+      }
+      const baseGap = Math.max(0.24, (0.76 - this.mapIdx * 0.045) / Math.sqrt(diff.countMult));
+      this.spawnTimer = baseGap * (pulse > 1 ? 1.35 : 1.0);
     }
 
     // Map 10 Boss Phase 2 Citadel Support Drones every 18s
@@ -1226,20 +1419,23 @@ export class SimWorld {
     }
   }
 
-  private spawnZombie(archetype: number, sx?: number, sz?: number): void {
+  private spawnZombie(archetype: number, sx?: number, sz?: number, isElite = false): void {
     const z = this.zombies.find((x) => !x.active);
     if (!z) return;
     const map = MAP_SPECS[this.mapIdx];
     const spec = ZOMBIE_SPECS[archetype];
+    const diff = DIFFICULTY_SPECS[this.difficulty] || DIFFICULTY_SPECS[1];
     const laneIdx = Math.floor(this.rng.nextF32() * map.lanes.length);
     const lane = map.lanes[laneIdx];
-    const scaledHp = archetype === 8 ? 12000 : spec.baseHp * (1.0 + 0.14 * this.mapIdx);
+    const baseScaled = archetype === 8 ? 12000 * diff.hpMult : spec.baseHp * (1.0 + 0.16 * this.mapIdx) * diff.hpMult;
+    const scaledHp = isElite ? baseScaled * 3.8 : baseScaled;
 
     z.active = true;
     z.id = this.nextEntityId++;
     z.archetype = archetype;
-    z.x = sx !== undefined ? sx : lane[0].x + this.rng.range(-1.5, 1.5);
-    z.z = sz !== undefined ? sz : lane[0].z + this.rng.range(-1.5, 1.5);
+    z.isElite = isElite;
+    z.x = sx !== undefined ? sx : lane[0].x + this.rng.range(-1.6, 1.6);
+    z.z = sz !== undefined ? sz : lane[0].z + this.rng.range(-1.6, 1.6);
     z.y = sampleTerrainHeight(this.mapIdx, z.x, z.z, map.lanes, map.vanX, map.vanZ);
     z.yaw = Math.atan2(map.vanZ - z.z, map.vanX - z.x);
     z.hp = scaledHp;
@@ -1344,6 +1540,33 @@ export class SimWorld {
     }
   }
 
+  private updateRoadDefenses(): void {
+    for (const rd of this.roadDefenses) {
+      if (!rd.alive) continue;
+      if (rd.kind === 1) {
+        if (rd.armTimer > 0) { rd.armTimer -= DT; continue; }
+        // Proximity blast mine check
+        let triggered = false;
+        for (const z of this.zombies) {
+          if (z.active && Math.hypot(z.x - rd.x, z.z - rd.z) <= 2.3) {
+            triggered = true;
+            break;
+          }
+        }
+        if (triggered) {
+          rd.alive = false;
+          this.emitFx(FX_MINE_BLAST, rd.x, rd.y + 0.5, rd.z, 0, 5.2, 0, 0);
+          for (const z of this.zombies) {
+            if (z.active && Math.hypot(z.x - rd.x, z.z - rd.z) <= 5.2) {
+              this.damageZombie(z, 270 * (1 + this.mapIdx * 0.12), true, 0.7);
+              z.stunTimer = Math.max(z.stunTimer, 1.2);
+            }
+          }
+        }
+      }
+    }
+  }
+
   private updateTurrets(): void {
     const map = MAP_SPECS[this.mapIdx];
     const dustMult = map.weatherId === 1 ? 0.7 : 1.0;
@@ -1403,7 +1626,7 @@ export class SimWorld {
       t.fireCd = Math.max(0, t.fireCd - DT);
       const effRange = t.range * (t.kind === 5 ? lightRangeMult : fogMult);
 
-      // Acquire best target (ignore stealthed Stalkers outside light)
+      // Acquire best target (prioritize player's Manual Focus Target if in range!)
       let target: ZombieRec | null = null;
       let bestDist = Infinity;
       for (const z of this.zombies) {
@@ -1411,6 +1634,7 @@ export class SimWorld {
         if (z.archetype === 5 && z.targetCableHpIdx === -99) continue;
         const d = Math.hypot(z.x - t.x, z.z - t.z);
         if (d > effRange || d < spec.minRange) continue;
+        if (z.id === this.priorityZombieId) { target = z; break; }
         if (d < bestDist) { bestDist = d; target = z; }
       }
       if (!target) {
@@ -1421,8 +1645,9 @@ export class SimWorld {
 
       t.yaw = Math.atan2(target.x - t.x, target.z - t.z);
       const dmgTierMult = (t.tier === 1 ? 1.0 : t.tier === 2 ? 1.35 : 1.55) * (isEnergy && this.mapIdx === 6 && this.map7EnergyDmgBoost ? 1.25 : 1.0);
-      const rofMult = (t.relayBuffed ? 1.25 : 1.0) * (isEnergy ? energyFireMult : t.cableSevered ? 0.5 : 1.0);
-      const buCostMult = t.relayBuffed ? 0.8 : 1.0;
+      const overdriveRof = this.overdriveTimer > 0 ? 1.42 : 1.0;
+      const rofMult = (t.relayBuffed ? 1.25 : 1.0) * (isEnergy ? energyFireMult : t.cableSevered ? 0.5 : 1.0) * overdriveRof;
+      const buCostMult = this.overdriveTimer > 0 ? 0.0 : t.relayBuffed ? 0.8 : 1.0;
 
       // Solar Focus Laser (continuous beam)
       if (t.kind === 4) {
@@ -1669,12 +1894,31 @@ export class SimWorld {
       if (z.stunTimer > 0) continue;
 
       const spec = ZOMBIE_SPECS[z.archetype];
-      let spd = z.archetype === 8 && z.bossPhase === 3 ? 1.15 : spec.speed;
+      const diff = DIFFICULTY_SPECS[this.difficulty] || DIFFICULTY_SPECS[1];
+      let spd = (z.archetype === 8 && z.bossPhase === 3 ? 1.15 : spec.speed) * diff.speedMult;
+      if (z.isElite) spd *= 0.88;
       if (z.archetype === 1) spd *= sprinterSpeedMult;
       if (z.slowTimer > 0) spd *= 0.55;
       if (z.howlerBuffTimer > 0) spd *= 1.3;
       // River ford wading slow (real Mojave / Santa Ana River crossings outside bridges!)
       if (z.archetype !== 8 && isInRiverFord(this.mapIdx, z.x, z.z)) spd *= 0.75;
+
+      // Barbed-wire Barricade physical blocking! Zombies must chew through roadblocks!
+      let blockedByBarricade = false;
+      for (const rd of this.roadDefenses) {
+        if (!rd.alive || rd.kind !== 0) continue;
+        if (Math.hypot(z.x - rd.x, z.z - rd.z) <= 2.35) {
+          blockedByBarricade = true;
+          if (z.attackCd <= 0) {
+            z.attackCd = 0.75;
+            rd.hp -= spec.vanDmg * (z.isElite ? 2.2 : 1.0);
+            this.emitFx(FX_CABLE_SPARK, rd.x, rd.y + 0.7, rd.z, 0, 0, 0, 0);
+            if (rd.hp <= 0) rd.alive = false;
+          }
+          break;
+        }
+      }
+      if (blockedByBarricade) continue;
 
       // Acid Spitter targets Supply Drones within 18m or Outer Turrets
       if (z.archetype === 3 && z.specialCd <= 0) {
@@ -1723,7 +1967,9 @@ export class SimWorld {
       if (dVan <= (z.archetype === 8 ? 4.2 : 2.8)) {
         if (z.attackCd <= 0) {
           z.attackCd = 0.9;
-          this.vanHp = Math.max(0, this.vanHp - spec.vanDmg);
+          const dmg = spec.vanDmg * (z.isElite ? 2.0 : 1.0);
+          this.vanHp = Math.max(0, this.vanHp - dmg);
+          this.emitFx(FX_VAN_HIT, map.vanX, 1.5, map.vanZ, dmg, 0, 0, 0);
           if (this.vanHp <= 0) {
             this.gameState = GS_DEFEAT;
             return;
@@ -1782,12 +2028,29 @@ export class SimWorld {
 
     if (z.hp <= 0) {
       z.active = false;
+      if (this.priorityZombieId === z.id) this.priorityZombieId = -1;
       this.totalKills++;
-      this.btc += spec.bounty;
-      this.totalBtcMined += spec.bounty;
-      this.score += spec.bounty * 12;
+
+      // Killstreak Combo & Vibe Overdrive!
+      this.comboCount = Math.min(50, this.comboCount + 1);
+      this.comboDecayTimer = 3.2;
+      const comboMult = this.comboCount >= 20 ? 1.5 : this.comboCount >= 10 ? 1.25 : 1.0;
+      if (this.overdriveTimer <= 0) {
+        this.overdrivePct = Math.min(100, this.overdrivePct + (z.isElite ? 28 : 4.2));
+        if (this.overdrivePct >= 100) {
+          this.overdriveTimer = 8.0;
+          const map = MAP_SPECS[this.mapIdx];
+          this.emitFx(FX_OVERDRIVE, map.vanX, 2.6, map.vanZ, 0, 14, 0, 0);
+        }
+      }
+
+      const diff = DIFFICULTY_SPECS[this.difficulty] || DIFFICULTY_SPECS[1];
+      const bounty = Math.round((z.isElite ? Math.max(110, spec.bounty * 4) : spec.bounty) * comboMult);
+      this.btc += bounty;
+      this.totalBtcMined += bounty;
+      this.score += Math.round(bounty * 12 * diff.scoreMult);
       this.emitFx(FX_ZOMBIE_DEATH, z.x, z.y + 0.8, z.z, z.archetype, 0, 0, 0);
-      this.emitFx(FX_BTC_POPUP, z.x, z.y + 1.6, z.z, spec.bounty, 0, 0, 0);
+      this.emitFx(FX_BTC_POPUP, z.x, z.y + 1.6, z.z, bounty, 0, 0, 0);
 
       if (z.archetype === 6) {
         // Voltaic Bloater death EMP
@@ -1844,16 +2107,16 @@ export class SimWorld {
     let bossPhase = 0;
     for (const z of this.zombies) {
       if (!z.active) continue;
-      if (z.archetype === 8) {
+      if (z.archetype === 8 || z.isElite) {
         bossHpRatio = Math.max(0, z.hp / z.maxHp);
-        bossPhase = z.bossPhase;
+        bossPhase = z.archetype === 8 ? z.bossPhase : 1;
       }
       const fb = zc * ZOMBIE_F32_STRIDE;
       this.zombieTransforms[fb + 0] = z.x;
       this.zombieTransforms[fb + 1] = z.y;
       this.zombieTransforms[fb + 2] = z.z;
       this.zombieTransforms[fb + 3] = z.yaw;
-      this.zombieTransforms[fb + 4] = ZOMBIE_SPECS[z.archetype].scale;
+      this.zombieTransforms[fb + 4] = ZOMBIE_SPECS[z.archetype].scale * (z.isElite ? 1.55 : 1.0);
       this.zombieTransforms[fb + 5] = Math.max(0, z.hp / z.maxHp);
       this.zombieTransforms[fb + 6] = z.walkPhase;
       this.zombieTransforms[fb + 7] = z.hitFlash;
@@ -1866,6 +2129,7 @@ export class SimWorld {
       if (z.archetype === 5 && z.targetCableHpIdx === -99) mask |= ZS_STEALTHED;
       if (z.armorCrackTimer > 0) mask |= ZS_ARMOR_CRACKED;
       if (z.howlerBuffTimer > 0) mask |= ZS_HOWLER_BUFFED;
+      if (z.isElite) mask |= ZS_ELITE;
 
       const ub = zc * ZOMBIE_U32_STRIDE;
       this.zombieMeta[ub + 0] = (z.id & 0xffff) | ((z.archetype & 0xff) << 16) | ((z.bossPhase & 0xff) << 24);
@@ -1990,6 +2254,14 @@ export class SimWorld {
     h[40] = this.batteryTier;
     h[41] = this.rigTier;
     h[42] = this.cargoTier;
+    h[43] = this.comboCount;
+    h[44] = this.overdrivePct;
+    h[45] = this.overdriveTimer > 0 ? 1 : 0;
+    h[46] = this.difficulty;
+    h[47] = this.surgeBannerTimer;
+    h[48] = this.manualFireCd;
+    h[49] = this.roadDefenses.filter((r) => r.alive).length;
+    h[50] = this.lastManualYaw;
   }
 
   public getMapStaticLayoutJson(): string {

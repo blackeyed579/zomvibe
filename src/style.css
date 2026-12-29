@@ -17,6 +17,12 @@ html, body {
 }
 
 #game-canvas { display: block; width: 100%; height: 100%; }
+#damage-vignette {
+  position: fixed; inset: 0; pointer-events: none; z-index: 10;
+  box-shadow: inset 0 0 110px rgba(220, 38, 38, 0); transition: box-shadow 0.2s ease;
+}
+#damage-vignette.danger { box-shadow: inset 0 0 130px rgba(220, 38, 38, 0.72); }
+#damage-vignette.overdrive { box-shadow: inset 0 0 100px rgba(251, 191, 36, 0.45); }
 #fx-popups { position: fixed; inset: 0; pointer-events: none; z-index: 12; overflow: hidden; }
 .fx-popup {
   position: absolute; font-family: var(--font-mono); font-weight: 800; font-size: 0.78rem;
@@ -87,6 +93,39 @@ html, body {
   background: rgba(127,29,29,0.92); border: 1px solid #ef4444; color: #fee2e2;
 }
 #hud-intel-pill { background: rgba(14,116,144,0.88); border-color: #22d3ee; color: #cffafe; }
+.surge-banner {
+  padding: 5px 16px; border-radius: 6px; font-family: var(--font-display); font-size: 0.76rem; font-weight: 800;
+  background: rgba(153, 27, 27, 0.94); border: 1px solid #f87171; color: #fef2f2; letter-spacing: 1px;
+  animation: pulseSurge 0.65s infinite alternate;
+}
+@keyframes pulseSurge { from { transform: scale(1); } to { transform: scale(1.04); } }
+.combo-row {
+  display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(251, 191, 36, 0.5);
+  font-family: var(--font-mono); font-size: 0.62rem; color: #fde68a;
+}
+.combo-row.overdrive { background: rgba(180, 83, 9, 0.92); border-color: #fde047; color: #fff; }
+.od-track { width: 88px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.14); overflow: hidden; }
+.od-fill { height: 100%; background: linear-gradient(90deg, #f59e0b, #fef08a); transition: width 0.1s linear; }
+
+.tactical-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.tac-btn {
+  position: relative; display: flex; flex-direction: column; align-items: center; padding: 4px 3px;
+  border-radius: 6px; background: rgba(255,255,255,0.05); border: 1px solid rgba(148,163,184,0.34);
+  color: #e2e8f0; font-family: var(--font-mono); cursor: pointer;
+}
+.tac-btn.active { border-color: #f97316; background: rgba(249, 115, 22, 0.22); color: #fff; }
+.tac-btn span { position: absolute; top: 2px; left: 4px; font-size: 0.48rem; color: var(--muted); }
+.tac-btn strong { font-size: 0.58rem; }
+.tac-btn small { font-size: 0.48rem; color: #fbbf24; }
+
+.diff-selector { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.diff-pills { display: inline-flex; gap: 4px; }
+.diff-btn {
+  padding: 4px 8px; border-radius: 5px; border: 1px solid rgba(148,163,184,0.32);
+  background: rgba(255,255,255,0.05); color: #cbd5e1; font-family: var(--font-mono); font-size: 0.56rem; font-weight: 800; cursor: pointer;
+}
+.diff-btn.active { border-color: #f97316; background: rgba(249,115,22,0.28); color: #fff; }
 
 /* BOTTOM-LEFT: POWER & FAMILY */
 #power-family-panel {
@@ -311,7 +350,7 @@ html, body {
     gap: 3px;
   }
   #top-center-stack { top: 78px; }
-  #market-drawer { top: 78px; }
+  #market-drawer { top: 78px; bottom: 168px; }
   .batt-chip .kw-pos,
   .batt-chip .kw-neg,
   .batt-chip small { display: none; }
@@ -333,8 +372,9 @@ html, body {
   }
   .pf-row { align-items: center; gap: 10px; }
   .sec-lbl { display: none; }
-  .family-row { width: 230px; flex-shrink: 0; }
-  .ab-btn { padding: 4px 3px; }
+  .tactical-bar { width: 195px; flex-shrink: 0; }
+  .family-row { width: 195px; flex-shrink: 0; }
+  .ab-btn, .tac-btn { padding: 3px 2px; }
   #market-drawer { top: 38px; bottom: 82px; width: 320px; right: 6px; left: auto; }
   .icon-close { width: 34px; height: 34px; }
 }

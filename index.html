@@ -16,6 +16,7 @@
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
+    <div id="damage-vignette"></div>
     <div id="fx-popups"></div>
 
     <!-- TOP COMMAND STRIP -->
@@ -67,16 +68,22 @@
     <div id="top-center-stack">
       <div id="hud-boss-bar" class="hidden">
         <div class="boss-head">
-          <span>👑 APEX BEHEMOTH — 6TH STREET VIADUCT</span>
+          <span id="boss-name-lbl">👑 APEX BEHEMOTH — 6TH STREET VIADUCT</span>
           <span id="boss-phase-tag" class="phase-tag">PHASE 1</span>
           <span id="boss-hp-pct">100%</span>
         </div>
         <div class="boss-track"><div id="boss-hp-fill" class="boss-fill" style="width: 100%"></div></div>
       </div>
+      <div id="hud-surge-banner" class="surge-banner hidden">⚠️ HORDE BREACH SURGE INCOMING!</div>
+      <div id="hud-combo-row" class="combo-row hidden">
+        <strong id="hud-combo-val">0× COMBO</strong>
+        <div class="od-track"><div id="hud-od-fill" class="od-fill" style="width: 0%"></div></div>
+        <span id="hud-od-lbl">OVERDRIVE 0%</span>
+      </div>
       <div id="hud-alert" class="hidden"></div>
       <div id="hud-intel-pill" class="hidden"></div>
       <div id="hud-day1-tip" class="day1-tip hidden">
-        <span>1. Click glowing pad to build · 2. Check Market/Power · 3. Click <strong>START DUSK</strong></span>
+        <span>Click pads to build · Night: <strong>CLICK zombies to fire Roof Sniper!</strong> · Drop Barricades/Mines · WASD pans</span>
         <button id="btn-dismiss-tip" class="tip-x" type="button">✕</button>
       </div>
     </div>
@@ -105,12 +112,24 @@
         </div>
       </div>
 
+      <div class="tactical-bar">
+        <button id="btn-mode-sniper" class="tac-btn active" type="button" title="[1] Manual Roof Marksman Sniper (Click zombies at Night!)">
+          <span>1</span><strong>🎯 SNIPER</strong><small>2 AMMO</small>
+        </button>
+        <button id="btn-mode-barricade" class="tac-btn" type="button" title="[2] Place Barbed-Wire Roadblock on any road">
+          <span>2</span><strong>🚧 WALL</strong><small>35 ₿</small>
+        </button>
+        <button id="btn-mode-mine" class="tac-btn" type="button" title="[3] Plant Proximity Blast Mine on any road">
+          <span>3</span><strong>💣 MINE</strong><small>25 ₿</small>
+        </button>
+      </div>
+
       <div class="family-row">
         <button id="btn-ab-dad" class="ab-btn dad" type="button" title="Dad: Surge Repair [Q] — +25% HP & reconnect cables">
           <span class="ab-key">Q</span><strong>DAD</strong><small id="cd-dad">REPAIR</small>
         </button>
-        <button id="btn-ab-mom" class="ab-btn mom" type="button" title="Mom: Drone Strafe [W] — 16m kinetic sweep">
-          <span class="ab-key">W</span><strong>MOM</strong><small id="cd-mom">STRAFE</small>
+        <button id="btn-ab-mom" class="ab-btn mom" type="button" title="Mom: Drone Strafe [R] — click ground to sweep 16m">
+          <span class="ab-key">R</span><strong>MOM</strong><small id="cd-mom">STRAFE</small>
         </button>
         <button id="btn-ab-kids" class="ab-btn kids" type="button" title="Kids: Decoy Horn + 1.75x BTC Turbo [E]">
           <span class="ab-key">E</span><strong>KIDS</strong><small id="cd-kids">DECOY</small>
@@ -206,6 +225,11 @@
 
         <div class="menu-ctrl-row">
           <label>🔊 AUDIO <strong id="vol-val">50%</strong> <input id="vol-slider" type="range" min="0" max="100" step="5" value="50" /></label>
+          <div class="diff-pills" id="pause-diff-pills">
+            <button class="diff-btn" data-diff="0" type="button">SURVIVOR</button>
+            <button class="diff-btn active" data-diff="1" type="button">HARDCORE</button>
+            <button class="diff-btn" data-diff="2" type="button">NIGHTMARE</button>
+          </div>
           <button id="btn-bloom-toggle" class="pill-btn active" type="button">BLOOM: ON</button>
           <button id="btn-pause-logout" class="pill-btn" type="button">ACCOUNT</button>
         </div>
@@ -237,10 +261,18 @@
           <h1>DRIVE I-15 TO LOS ANGELES SAFE CITY.</h1>
           <p>Real Copernicus 90m elevation maps from Boulder City NV across the Mojave, Cajon Pass (1,457m), and LA River 6th Street Viaduct.</p>
           <div id="auth-route-map" class="route-map-wrap auth-map"></div>
+          <div class="diff-selector">
+            <span class="sec-lbl">DIFFICULTY</span>
+            <div class="diff-pills" id="title-diff-pills">
+              <button class="diff-btn" data-diff="0" type="button">SURVIVOR</button>
+              <button class="diff-btn active" data-diff="1" type="button">HARDCORE</button>
+              <button class="diff-btn" data-diff="2" type="button">NIGHTMARE</button>
+            </div>
+          </div>
           <ul>
-            <li>⛰️ Real <strong>High-Ground Ridges (+10–22% range)</strong> &amp; mountain blockers</li>
-            <li>🌊 <strong>Mojave &amp; Santa Ana Rivers</strong> slow fording waves -25%</li>
-            <li>⚡ <strong>3-Bus Solar/ASIC Power</strong>, Drone Market &amp; 12 turret evolutions</li>
+            <li>🎯 <strong>Active Roof Sniper</strong> + Deployable <strong>Barricades &amp; Mines</strong></li>
+            <li>⛰️ Real <strong>High-Ground Ridges (+10–24% range)</strong> &amp; Mojave Rivers</li>
+            <li>🔥 <strong>Horde Surges, Map Elites</strong> &amp; Vibe Overdrive Combos</li>
           </ul>
         </div>
         <div class="auth-right">

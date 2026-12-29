@@ -75,7 +75,7 @@ export function renderUsRouteMapSvg(opts: RouteMapOptions): string {
 
     <!-- City Labels -->
     <text x="242" y="56" text-anchor="middle" font-size="6.2" fill="#fde68a" font-weight="700" font-family="JetBrains Mono, monospace">Hoover/Boulder</text>
-    <text x="108" y="164" text-anchor="middle" font-size="5.8" fill="#cbd5e1" font-family="JetBrains Mono, monospace">Cajon 1.4km</text>
+    <text x="82" y="146" text-anchor="end" font-size="5.6" fill="#cbd5e1" font-family="JetBrains Mono, monospace">Cajon 1.4km</text>
     <text x="58" y="196" text-anchor="middle" font-size="7.4" fill="#00f5ff" font-weight="800" font-family="Orbitron, sans-serif">LOS ANGELES</text>
 
     ${pins}

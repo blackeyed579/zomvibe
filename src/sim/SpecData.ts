@@ -46,6 +46,7 @@ export const ZS_UV_MARKED = 1 << 3;
 export const ZS_STEALTHED = 1 << 4;
 export const ZS_ARMOR_CRACKED = 1 << 5;
 export const ZS_HOWLER_BUFFED = 1 << 6;
+export const ZS_ELITE = 1 << 7;
 
 // Turret Status Bitmask (meta[1])
 export const TS_ONLINE = 1 << 0;
@@ -68,6 +69,47 @@ export const FX_EMP_ROAR = 9;
 export const FX_DRONE_DROP = 10;
 export const FX_BARREL_BLAST = 11;
 export const FX_ZOMBIE_DEATH = 12;
+export const FX_SNIPER_SHOT = 13;
+export const FX_SURGE_HORN = 14;
+export const FX_OVERDRIVE = 15;
+export const FX_MINE_BLAST = 16;
+export const FX_VAN_HIT = 17;
+
+export interface DifficultySpec {
+  id: 0 | 1 | 2;
+  label: string;
+  hpMult: number;
+  countMult: number;
+  speedMult: number;
+  scoreMult: number;
+  desc: string;
+}
+
+export const DIFFICULTY_SPECS: DifficultySpec[] = [
+  { id: 0, label: 'SURVIVOR', hpMult: 1.18, countMult: 1.3, speedMult: 1.06, scoreMult: 1.0, desc: 'Intense tactical defense' },
+  { id: 1, label: 'HARDCORE', hpMult: 1.52, countMult: 1.72, speedMult: 1.16, scoreMult: 1.5, desc: 'Relentless surges + tough elites' },
+  { id: 2, label: 'NIGHTMARE', hpMult: 1.98, countMult: 2.25, speedMult: 1.26, scoreMult: 2.5, desc: 'Brutal swarms, zero mercy' },
+];
+
+export const BARRICADE_COST = 35;
+export const BARRICADE_MAX_HP = 420;
+export const MINE_COST = 25;
+export const MANUAL_FIRE_CD = 0.36;
+export const MANUAL_FIRE_AMMO = 2;
+export const MANUAL_FIRE_DMG = 62;
+
+export const MAP_ELITE_NAMES = [
+  'HOOVER JUGGERNAUT',
+  'IVANPAH SCORCHER',
+  'MOUNTAIN PASS CRUSHER',
+  'MOJAVE STALKER ALPHA',
+  'CALICO DREADNOUGHT',
+  'NARROWS BREAKER',
+  'CAJON VOLT-WRECKER',
+  'REFINERY BROODMOTHER',
+  'ARROYO WARLORD',
+  'APEX BEHEMOTH — 6TH ST VIADUCT',
+];
 
 // Projectile Kind IDs
 export const PK_BULLET = 0;

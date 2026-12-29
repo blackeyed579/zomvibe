@@ -15,6 +15,9 @@ export interface SimCommands {
   cmdLaunchRecon(): number;
   cmdTriggerAbility(abilityId: number, x0: number, z0: number, x1: number, z1: number): number;
   cmdDetonateBarrel(barrelId: number): number;
+  cmdManualFire(x: number, z: number): number;
+  cmdDeployRoadDefense(kind: 0 | 1, x: number, z: number): number;
+  setDifficulty(diff: number): void;
   cmdStartNightEarly(): void;
   cmdTogglePackTurret(hardpointId: number): void;
   cmdConfirmMigration(): void;
@@ -73,6 +76,11 @@ export class WasmBridge implements SimCommands {
     return this.world.cmdTriggerAbility(id, x0, z0, x1, z1);
   }
   public cmdDetonateBarrel(barrelId: number): number { return this.world.cmdDetonateBarrel(barrelId); }
+  public cmdManualFire(x: number, z: number): number { return this.world.cmdManualFire(x, z); }
+  public cmdDeployRoadDefense(kind: 0 | 1, x: number, z: number): number {
+    return this.world.cmdDeployRoadDefense(kind, x, z);
+  }
+  public setDifficulty(diff: number): void { this.world.setDifficulty(diff); }
   public cmdStartNightEarly(): void { this.world.cmdStartNightEarly(); }
   public cmdTogglePackTurret(hpId: number): void { this.world.cmdTogglePackTurret(hpId); }
   public cmdConfirmMigration(): void { this.world.cmdConfirmMigration(); }

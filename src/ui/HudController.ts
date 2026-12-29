@@ -7,6 +7,7 @@ import {
 } from '../sim/RealTerrainData';
 import {
   CARGO_SLOTS,
+  FX_VAN_HIT,
   GS_DAY,
   GS_DEFEAT,
   GS_DILEMMA,
@@ -14,6 +15,7 @@ import {
   GS_PACKUP,
   GS_ROADTRIP,
   GS_VICTORY,
+  MAP_ELITE_NAMES,
   MAP_SPECS,
   MARKET_SKUS,
   ROADSIDE_DILEMMAS,
@@ -39,6 +41,8 @@ export class HudController {
 
   public paused = true;
   public gameSpeed: 1 | 2 = 1;
+  public activeTool: 'sniper' | 'barricade' | 'mine' | 'mom' | 'kids' = 'sniper';
+  private damageFlashUntil = 0;
   private selectedHpId: number | null = null;
   private authMode: 'login' | 'register' = 'login';
   private highScores: HighScoreBoard = createEmptyHighScoreBoard();
@@ -201,10 +205,35 @@ export class HudController {
       this.update(60);
     });
 
+    // Tactical Road-Defense & Manual Sniper Tool Buttons [1/2/3]
+    this.el('btn-mode-sniper').addEventListener('click', () => this.setActiveTool('sniper'));
+    this.el('btn-mode-barricade').addEventListener('click', () => this.setActiveTool('barricade'));
+    this.el('btn-mode-mine').addEventListener('click', () => this.setActiveTool('mine'));
+
+    // Difficulty Selector (Title + Pause Menu synced!)
+    const syncDiffBtns = (d: number) => {
+      this.bridge.setDifficulty(d);
+      document.querySelectorAll<HTMLButtonElement>('.diff-btn').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.diff) === d);
+      });
+    };
+    document.querySelectorAll<HTMLButtonElement>('.diff-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        syncDiffBtns(Number(btn.dataset.diff));
+        this.audio.playUiClick();
+      });
+    });
+
     // Family Active Abilities
     this.el('btn-ab-dad').addEventListener('click', () => this.triggerAbility(0));
-    this.el('btn-ab-mom').addEventListener('click', () => this.triggerAbility(1));
-    this.el('btn-ab-kids').addEventListener('click', () => this.triggerAbility(2));
+    this.el('btn-ab-mom').addEventListener('click', () => {
+      if (this.activeTool === 'mom') this.triggerAbility(1);
+      else this.setActiveTool('mom');
+    });
+    this.el('btn-ab-kids').addEventListener('click', () => {
+      if (this.activeTool === 'kids') this.triggerAbility(2);
+      else this.setActiveTool('kids');
+    });
 
     // Hardpoint Popup
     this.el('btn-hp-close').addEventListener('click', () => this.selectHardpoint(null));
@@ -235,12 +264,14 @@ export class HudController {
     this.el('btn-resume').addEventListener('click', () => this.setPaused(false));
     this.el('btn-retry-map').addEventListener('click', () => {
       this.bridge.retryCurrentMap();
+      this.scene.clearDecals();
       this.selectHardpoint(null);
       this.endScoreEmitted = false;
       this.setPaused(false);
     });
     this.el('btn-restart-camp').addEventListener('click', () => {
       this.bridge.startCampaign();
+      this.scene.clearDecals();
       this.selectHardpoint(null);
       this.endScoreEmitted = false;
       this.setPaused(false);
@@ -276,12 +307,60 @@ export class HudController {
     });
   }
 
+  public setActiveTool(tool: 'sniper' | 'barricade' | 'mine' | 'mom' | 'kids'): void {
+    this.activeTool = tool;
+    this.el('btn-mode-sniper').classList.toggle('active', tool === 'sniper');
+    this.el('btn-mode-barricade').classList.toggle('active', tool === 'barricade');
+    this.el('btn-mode-mine').classList.toggle('active', tool === 'mine');
+    this.el('btn-ab-mom').classList.toggle('active', tool === 'mom');
+    this.el('btn-ab-kids').classList.toggle('active', tool === 'kids');
+    if (tool === 'sniper') this.scene.setAimReticle(0, 0, 1, 0, false);
+    this.audio.playUiClick();
+  }
+
+  public notifyFxEvent(type: number): void {
+    if (type === FX_VAN_HIT) {
+      this.damageFlashUntil = performance.now() + 360;
+    }
+  }
+
+  public handleWorldAction(x: number, z: number): void {
+    if (this.activeTool === 'barricade') {
+      if (this.bridge.cmdDeployRoadDefense(0, x, z) === 0) {
+        this.audio.playUiClick();
+        this.setActiveTool('sniper');
+      }
+      return;
+    }
+    if (this.activeTool === 'mine') {
+      if (this.bridge.cmdDeployRoadDefense(1, x, z) === 0) {
+        this.audio.playUiClick();
+        this.setActiveTool('sniper');
+      }
+      return;
+    }
+    if (this.activeTool === 'mom') {
+      this.bridge.cmdTriggerAbility(1, x - 9, z - 4, x + 9, z + 4);
+      this.setActiveTool('sniper');
+      return;
+    }
+    if (this.activeTool === 'kids') {
+      this.bridge.cmdTriggerAbility(2, x, z, 0, 0);
+      this.setActiveTool('sniper');
+      return;
+    }
+    // Default during Night: Manual Roof Marksman Sniper Shot!
+    if ((this.bridge.hudSnapshot[0] | 0) === GS_NIGHT) {
+      this.bridge.cmdManualFire(x, z);
+    }
+  }
+
   public triggerAbility(id: number): void {
     const map = MAP_SPECS[this.bridge.hudSnapshot[14] | 0] || MAP_SPECS[0];
     if (id === 0) this.bridge.cmdTriggerAbility(0, map.vanX, map.vanZ, 0, 0);
     else if (id === 1) this.bridge.cmdTriggerAbility(1, map.vanX - 18, -6, map.vanX - 2, 6);
     else this.bridge.cmdTriggerAbility(2, map.vanX - 10, 0, 0, 0);
-    this.audio.playUiClick();
+    this.setActiveTool('sniper');
   }
 
   public setPaused(p: boolean): void {
@@ -567,13 +646,40 @@ export class HudController {
     this.el('hud-ammo').textContent = String(Math.floor(h[8]));
     this.el('hud-fps').textContent = `${fps} FPS`;
 
-    // Boss & Alerts
+    // Boss / Map Elite Bar, Surge Banner, Killstreak Combo & Damage Vignette
     const bossRatio = h[19];
     this.el('hud-boss-bar').classList.toggle('hidden', bossRatio < 0);
     if (bossRatio >= 0) {
+      const bName = document.getElementById('boss-name-lbl');
+      if (bName) bName.textContent = `👑 ${MAP_ELITE_NAMES[mapIdx] || 'ELITE THREAT'}`;
       this.el('boss-hp-fill').style.width = `${Math.max(0, bossRatio * 100)}%`;
       this.el('boss-hp-pct').textContent = `${Math.round(bossRatio * 100)}%`;
-      this.el('boss-phase-tag').textContent = `PHASE ${h[20] | 0}`;
+      this.el('boss-phase-tag').textContent = mapIdx === 9 ? `PHASE ${h[20] | 0}` : 'MAP ELITE';
+    }
+
+    const surgeEl = document.getElementById('hud-surge-banner');
+    if (surgeEl) surgeEl.classList.toggle('hidden', h[47] <= 0);
+
+    const comboVal = h[43] | 0;
+    const odPct = h[44];
+    const odOn = h[45] > 0.5;
+    const comboRow = document.getElementById('hud-combo-row');
+    if (comboRow) {
+      comboRow.classList.toggle('hidden', gState !== GS_NIGHT || (comboVal < 2 && odPct < 8 && !odOn));
+      comboRow.classList.toggle('overdrive', odOn);
+      const cv = document.getElementById('hud-combo-val');
+      if (cv) cv.textContent = odOn ? '🔥 OVERDRIVE ACTIVE!' : `${comboVal}× COMBO`;
+      const of = document.getElementById('hud-od-fill');
+      if (of) of.style.width = `${Math.min(100, odPct)}%`;
+      const ol = document.getElementById('hud-od-lbl');
+      if (ol) ol.textContent = odOn ? '+42% ROF • FREE kWh' : `OVERDRIVE ${Math.round(odPct)}%`;
+    }
+
+    const vig = document.getElementById('damage-vignette');
+    if (vig) {
+      const hitActive = performance.now() < this.damageFlashUntil || h[47] > 0;
+      vig.classList.toggle('danger', hitActive);
+      vig.classList.toggle('overdrive', !hitActive && odOn);
     }
 
     const alertEl = this.el('hud-alert');
